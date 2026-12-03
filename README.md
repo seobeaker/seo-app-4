@@ -13,8 +13,9 @@ difficulty, actions) and the Excel / CSV export come in Phase 2. Those report se
 
 1. You enter **your URL**, the **target keyword**, a **competitor URL** that ranks for it, and the **market**
    (default Australia, English). A project / client label and notes are optional.
-2. The app reads both pages (menus, header, footer, scripts and forms removed), counts the words, and runs the
-   checks below. Nothing is sent to DataForSEO, so a normal audit costs $0.
+2. The app reads **both pages through DataForSEO** (On-Page content parsing for the text, Instant Pages for the
+   title, meta description and headings), so both are always read the same way. About $0.003 a page, so about
+   $0.006 an audit. Then it counts the words and runs the checks below.
 3. The report is saved automatically. Open it again from **Saved audits** exactly as it was: reopening never
    fetches the pages again.
 
@@ -22,14 +23,16 @@ Report sections in Phase 1: header, verdict with two scores, **Writing health** 
 **Show the maths** toggle), side-by-side metrics, the vocabulary chart, most-used phrases, over-used words,
 notes, and a method footer that says how and when each page was read (with the exact text it read).
 
-### When a site blocks the app
+### When DataForSEO can't read a page
 
-Some shops refuse automated visits (for example `403 Forbidden`). The run then stops for that page and offers:
+The run stops for that page and offers:
 
-- **Try again**
-- **Use DataForSEO page fetch**: DataForSEO's On-Page content parsing with JavaScript turned on
-  (about $0.0015 a page; the real cost is read from the response). Needs your DataForSEO login on Settings.
+- **Try DataForSEO again**
+- **Try the normal fetch (free)**: the app's own browser-like request. Some shops block it (`403 Forbidden`).
 - **Paste the page text**: copy the main text (or the HTML from View Source) into the box.
+
+The report warns when the two pages ended up being read different ways. To read pages with the free normal fetch by
+default instead, set `READ_PAGES_VIA=auto` in `.env`.
 
 ### The checks, in plain English
 
@@ -40,7 +43,7 @@ Some shops refuse automated visits (for example `403 Forbidden`). The run then s
 | **Over-used words** | Words your page uses at least 2.5x as often (as a share of all words) as the page that ranks. |
 | **Most-used phrases** | 2- and 3-word phrases that start and end with a real word ("add to cart", "wedding guest"). |
 | **Long phrases tied to the keyword** | Different 4-word phrases on the page that include a word from the keyword. |
-| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, on-page basics 10. The 25 points for covering the competitor's ranked phrases arrive in Phase 2, so Phase 1 scores are worked out from 75 and marked "content-only". |
+| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, on-page basics 10. The 25 points for covering the competitor's ranked phrases arrive in Phase 2, so Phase 1 scores are worked out from 75 and marked "content-only". A content-only score measures depth and writing, not ranking: a page that ranks lower (on links or authority) can still score higher. A title or meta description that couldn't be read is left out of the score, not counted as missing. |
 
 These are rules of thumb from ordinary writing, **not Google ranking factors**. Zipf's law is a diagnostic
 lens. Every threshold, weight and label lives in [`backend/app/rules.toml`](backend/app/rules.toml), so you can
@@ -60,18 +63,19 @@ docker compose up -d --build
 Open **http://localhost:8083**. It uses 8083 so it runs next to seo-app-1 (8080), seo-app-2 (8081) and
 seo-app-3 (8082).
 
-## 2. DataForSEO login (optional in Phase 1)
+## 2. DataForSEO login (needed)
 
-Only the DataForSEO page fetch fallback needs it now. Open **Settings** (gear icon), paste your **API** login and
+Pages are read through DataForSEO, so add your login before the first audit. Open **Settings** (gear icon), paste your **API** login and
 **API** password from https://app.dataforseo.com/api-access, press **Test connection** (free), then **Save**. It is
 saved only in `./data/app.db` on your computer. `.env` works too (`cp .env.example .env`).
 
-`DATAFORSEO_MOCK=true` in `.env` makes DataForSEO calls return built-in samples for free. Page reading still
-works for real.
+`DATAFORSEO_MOCK=true` in `.env` makes DataForSEO calls return built-in samples for free. In that mode pages are
+read with the normal fetch, so you can still try the app without spending.
 
 ## 3. Cost and safety
 
-- A normal audit: **$0**. DataForSEO page fetch: about **$0.0015 a page**, only when you click it.
+- An audit: about **$0.006** (two pages at about $0.003). The cost is shown before you run and the real cost,
+  read from DataForSEO's response, is shown on the report.
 - Daily spend cap (default $2, `DAILY_SPEND_CAP_USD`). DataForSEO answers are cached for 7 days.
 - The backend refuses addresses on your computer or private network (basic SSRF protection), follows at most 5
   redirects (each one checked), stops at 5 MB, and treats page text as data only.

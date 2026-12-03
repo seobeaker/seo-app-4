@@ -86,3 +86,12 @@ def test_scoring_arithmetic():
     # writing 25 + depth 12.5 + density 15 + basics 10 out of 75 available (coverage waits for Phase 2)
     assert s["possible"] == 75 and s["points"] == 62.5 and s["score"] == 83 and s["grade"] == "B" and s["partial"]
     assert grade(85, r) == "A" and grade(54, r) == "D"
+
+
+def test_unreadable_title_and_meta_do_not_cost_points():
+    from app.scoring.scorer import basics_part
+    r = get_rules()
+    unknown = {"in_title": None, "in_h1": True, "in_meta": None, "subheadings": 3}
+    missing = {"in_title": False, "in_h1": True, "in_meta": False, "subheadings": 3}
+    assert basics_part(unknown, r) == 1.0
+    assert basics_part(missing, r) == 0.5

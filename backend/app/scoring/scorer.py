@@ -38,10 +38,16 @@ def density_part(density: float, rules: dict) -> float:
 
 
 def basics_part(m: dict, rules: dict) -> float:
+    """Keyword in title, H1, meta + subheadings. A field that couldn't be read (None, e.g. a page read through
+    DataForSEO without its <head>) is left out of the total instead of counting as missing."""
     b = rules["score"]["basics"]
-    total = b["title"] + b["h1"] + b["meta"] + b["headings"]
-    got = (b["title"] if m.get("in_title") else 0) + (b["h1"] if m.get("in_h1") else 0) + \
-          (b["meta"] if m.get("in_meta") else 0) + b["headings"] * _clamp(m.get("subheadings", 0) / b["headings_full_at"])
+    total = b["h1"] + b["headings"]
+    got = (b["h1"] if m.get("in_h1") else 0) + b["headings"] * _clamp(m.get("subheadings", 0) / b["headings_full_at"])
+    for key, field in (("title", "in_title"), ("meta", "in_meta")):
+        if m.get(field) is None:
+            continue
+        total += b[key]
+        got += b[key] if m[field] else 0
     return got / total
 
 

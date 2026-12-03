@@ -98,10 +98,10 @@ function FixPage({ run, role, health, creds, onDone }: {
       <div className="alert info"><Info /><div><b>{err.message}</b> {err.hint}</div></div>
       {msg && <div className="alert err"><Alert /><div>{msg}</div></div>}
       <div className="row">
-        <button className="ghost" onClick={() => void go("fetch")} disabled={!!busy}>{busy === "fetch" ? "Trying…" : "Try again"}</button>
+        <button className="ghost" onClick={() => void go("fetch")} disabled={!!busy}>{busy === "fetch" ? "Trying…" : "Try the normal fetch (free)"}</button>
         {canDfs
           ? <button className="pill sm" onClick={() => void go("dataforseo")} disabled={!!busy}>
-              {busy === "dataforseo" ? <><span className="spin" />Fetching through DataForSEO…</> : <>Use DataForSEO page fetch (about {usd(health?.fallback_page_usd ?? 0.0015)})</>}
+              {busy === "dataforseo" ? <><span className="spin" />Fetching through DataForSEO…</> : <>{run.pages[role].error?.code === "dataforseo" ? "Try DataForSEO again" : "Use DataForSEO page fetch"} (about {usd(health?.fallback_page_usd ?? 0.003, 3)})</>}
             </button>
           : <span className="small">DataForSEO page fetch needs your login on <a className="link" href="#settings">Settings</a>.</span>}
         <button className="link" onClick={() => setPaste(!paste)}>{paste ? "Hide paste box" : "Paste the page text instead"}</button>
@@ -142,7 +142,9 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
           <div className="hstats">
             {report.stats.map((s) => <div key={s.label}><span className="v">{s.value}</span><span className="s">{s.label}</span></div>)}
           </div>
-          {report.scores.user.partial && <p className="small">Content-only score: the keyword-coverage part (25 points) is added in Phase 2, so this is worked out from the other 75.</p>}
+          {report.scores.user.partial && <p className="small">Content-only score: it measures depth and writing, not why a page ranks. Rankings also depend on links,
+            site authority and how many searched phrases a page covers, so a page that ranks lower can still score higher here. The 25 points for
+            keyword coverage are added in Phase 2; until then the score is worked out from the other 75.</p>}
         </div>
       </section>
 

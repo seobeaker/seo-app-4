@@ -187,6 +187,12 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
         if v["metrics"]["maybe_not_english"]:
             warnings.append(f"{role} may not be in English, so the word checks may not apply.")
         warnings += [f"{role}: {w}" for w in v["page"].get("warnings", [])]
+    mu, mc = pages["user"].fetch_method, pages["competitor"].fetch_method
+    if mu != mc:
+        names = {"http": "a normal fetch", "dataforseo": "the DataForSEO page fetch", "paste": "pasted text"}
+        warnings.append(f"The two pages were read different ways (your page by {names.get(mu, mu)}, the competitor by "
+                        f"{names.get(mc, mc)}), so word counts and phrases may not line up exactly. Check "
+                        "\"View the text the app read\" at the bottom of the report.")
     return {
         "version": 1,
         "created_at": created_at,

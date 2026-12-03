@@ -70,7 +70,11 @@ def test_dataforseo_page_fetch_fallback_in_sample_mode(client):
     run_id = start(client)
     r = client.post(f"/api/runs/{run_id}/pages/competitor/retry", json={"method": "dataforseo"}).json()
     assert r["status"] == "done" and r["pages"]["competitor"]["fetch_method"] == "dataforseo"
-    assert r["actual_cost"] > 0
+    assert r["actual_cost"] == 0.003  # content parsing + instant pages
+    comp = r["report"]["pages"]["competitor"]
+    assert comp["page"]["title"] == "Sample page title" and comp["metrics"]["in_title"] is False
+    assert comp["page"]["headings"][0] == {"level": 1, "text": "Sample page fetched in sample data mode"}
+    assert any("read different ways" in w for w in r["report"]["warnings"])
 
 
 def test_validation_and_same_url(client):
@@ -95,3 +99,23 @@ def test_patch_rerun_delete(client):
     assert new["id"] != run_id and client.get(f"/api/runs/{new['id']}").json()["status"] == "done"
     assert client.delete(f"/api/runs/{run_id}").json() == {"ok": True}
     assert client.get(f"/api/runs/{run_id}").status_code == 404
+
+
+def test_both_pages_read_through_dataforseo(client):
+    client.app.state.audits.http = None  # no normal fetch at all
+    run_id = start(client, read_via="dataforseo")
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["status"] == "done"
+    assert {p["fetch_method"] for p in run["pages"].values()} == {"dataforseo"}
+    assert run["actual_cost"] == 0.006
+    assert not any("read different ways" in w for w in run["report"]["warnings"])
+
+
+def test_dataforseo_default_needs_a_login(tmp_path):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from .conftest import make_settings
+    with TestClient(create_app(make_settings(tmp_path, dataforseo_mock=False))) as c:
+        assert c.get("/api/health").json()["read_via"] == "dataforseo"
+        r = c.post("/api/runs", json={"user_url": USER, "keyword": "k", "competitor_url": COMP})
+        assert r.status_code == 400 and "Settings" in r.json()["detail"]

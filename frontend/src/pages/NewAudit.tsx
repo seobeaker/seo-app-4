@@ -40,7 +40,10 @@ export default function NewAudit({ health, creds }: { health: Health | null; cre
     if (languages.length && !languages.some((l) => l.language_code === language)) setLanguage(languages[0].language_code);
   }, [country]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ready = userUrl.trim() && compUrl.trim() && keyword.trim() && country != null;
+  const viaDfs = health?.read_via === "dataforseo";
+  const needsLogin = viaDfs && !creds?.password_set && !health?.mock;
+  const pageUsd = health?.fallback_page_usd ?? 0.003;
+  const ready = userUrl.trim() && compUrl.trim() && keyword.trim() && country != null && !needsLogin;
 
   const run = async () => {
     setBusy(true); setError("");
@@ -96,17 +99,20 @@ export default function NewAudit({ health, creds }: { health: Health | null; cre
             <input className="in" id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="For example: before the copy rewrite" />
           </div>
         </form>
+        {needsLogin && <div className="alert info" style={{ marginTop: 18 }}><Info /><div>The app reads both pages through DataForSEO, so it needs your API login first. Add it on <a className="link" href="#settings">Settings</a>.</div></div>}
         {error && <div className="alert err" style={{ marginTop: 18 }}><Alert /><div>{error}</div></div>}
         <div className="formfoot">
           <div className="left">
             <span className="status">
               {health?.mock ? <><span className="dot mock" />Sample data mode, nothing is charged</>
                 : creds?.password_set ? <><span className="dot" />DataForSEO login saved</>
-                : <><span className="dot off" />No DataForSEO login yet (not needed for this phase)</>}
+                : <><span className="dot off" />No DataForSEO login yet</>}
               {" · "}<a className="link" href="#settings">Settings</a>
             </span>
-            <span className="status"><Info />Estimated cost $0.00: this audit reads both pages directly, with no DataForSEO calls.
-              If a site blocks the app you can choose the DataForSEO page fetch (about ${(health?.fallback_page_usd ?? 0.0015).toFixed(4)} a page).</span>
+            {viaDfs
+              ? <span className="status"><Info />Estimated cost about ${(2 * pageUsd).toFixed(3)}: both pages are read through DataForSEO, so they are read the same way.</span>
+              : <span className="status"><Info />Estimated cost $0.00: both pages are read directly{health?.mock ? " (sample data mode)" : ""}.
+                If a site blocks the app you can choose the DataForSEO page fetch (about ${pageUsd.toFixed(3)} a page).</span>}
           </div>
           <button className={`pill${busy ? " busy" : ""}`} onClick={() => void run()} disabled={!ready || busy}>
             {busy ? <><span className="spin" />Starting…</> : <>Run audit <Arrow /></>}

@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 from . import mock
 from .analyzers.base import AuditContext, run_all
 from .config import Settings
-from .core.extractor import ExtractionError, Page, extract_html, extract_text, from_content_parsing
+from .core.extractor import (ExtractionError, Page, apply_instant_pages, extract_html, extract_text,
+                             from_content_parsing)
 from .core.fetcher import FetchError, fetch_html, now_iso
 from .core.safety import UnsafeURL, check_url_shape
 from .core.tokenizer import tokenize
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 EP_LOCATIONS = "dataforseo_labs/locations_and_languages"
 EP_USER = "appendix/user_data"
 EP_CONTENT = "on_page/content_parsing/live"
+EP_INSTANT = "on_page/instant_pages"
 ROLES = ("user", "competitor")
 
 
@@ -152,6 +154,9 @@ class AuditRequest(BaseModel):
     project: str = Field(default="", max_length=120)
     notes: str = Field(default="", max_length=4000)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    # "auto": normal fetch first, DataForSEO only if you choose it for a blocked page.
+    # "dataforseo": read both pages through DataForSEO, so they are read the same way.
+    read_via: Literal["auto", "dataforseo"] | None = None  # None = the READ_PAGES_VIA setting
 
     @field_validator("user_url", "competitor_url")
     @classmethod
@@ -198,16 +203,28 @@ class AuditService:
         self.s, self.db, self.client, self.markets = settings, db, client, markets
         self.http = None  # optional httpx.AsyncClient for page fetches (tests inject a fake one)
 
-    def estimate(self) -> dict:
-        return {"estimated_usd": 0.0, "fallback_page_usd": self.s.price_content_parsing,
+    def read_via(self) -> str:
+        """Default way to read pages. Sample data mode can't read real pages through DataForSEO, so it uses "auto"."""
+        if self.client.mock:
+            return "auto"
+        return "dataforseo" if self.s.read_pages_via == "dataforseo" else "auto"
+
+    def estimate(self, read_via: str | None = None) -> dict:
+        read_via = read_via or self.read_via()
+        fallback = round(self.s.price_content_parsing + self.s.price_instant_pages, 5)
+        return {"estimated_usd": 2 * fallback if read_via == "dataforseo" else 0.0, "fallback_page_usd": fallback,
                 "note": "A normal audit makes no DataForSEO calls. The DataForSEO page fetch for a blocked page "
-                        f"costs about ${self.s.price_content_parsing:.4f} and only runs when you choose it."}
+                        f"costs about ${fallback:.4f} and only runs when you choose it."}
 
     async def create(self, req: AuditRequest) -> int:
         try:
             await self.markets.ensure()
         except DataForSEOError:
             pass
+        req.read_via = req.read_via or self.read_via()
+        if req.read_via == "dataforseo" and not self.client.mock and not all(self.client.get_auth()):
+            raise AuditError("The app reads both pages through DataForSEO, so it needs your DataForSEO API login. "
+                             "Add it on the Settings page.")
         if req.user_url.rstrip("/") == req.competitor_url.rstrip("/"):
             raise AuditError("Your URL and the competitor URL are the same page.")
         market = self.db.market(req.location_code, req.language_code) or {}
@@ -258,13 +275,17 @@ class AuditService:
         """Fetch any page not yet fetched, then analyse when both are ready. Never raises."""
         try:
             pages = self.db.pages(run_id)
+            run_via = (self.db.get_run(run_id) or {}).get("inputs", {}).get("read_via", "auto")
             for i, role in enumerate(ROLES):
                 snap = pages[role]
                 if snap["status"] == "ok":
                     continue
                 who = "your page" if role == "user" else "the competitor page"
                 self.db.update_run(run_id, status="running", progress={"step": f"Fetching {who}", "pct": 10 + 35 * i})
-                await self._fetch_one(run_id, role, snap["url"])
+                if run_via == "dataforseo":
+                    await self._fetch_dataforseo(run_id, role, snap["url"])
+                else:
+                    await self._fetch_one(run_id, role, snap["url"])
             await self._finish(run_id)
         except Exception as e:  # noqa: BLE001 - the run must end in a readable state
             log.exception("audit %s failed", run_id)
@@ -284,6 +305,35 @@ class AuditService:
             self.db.save_page(run_id, role, status="error",
                               error={"code": "empty", "message": str(e),
                                      "hint": "Try the DataForSEO page fetch (it can run JavaScript), or paste the text."})
+
+    async def _fetch_dataforseo(self, run_id: int, role: str, url: str) -> None:
+        """Read a page through DataForSEO: content parsing for the text, Instant Pages for title, meta, headings."""
+        try:
+            res = await self.client.call(EP_CONTENT, {"url": url, "enable_javascript": True},
+                                         estimate=self.s.price_content_parsing)
+        except DataForSEOError as e:
+            self.db.save_page(run_id, role, status="error",
+                              error={"code": "dataforseo", "message": f"DataForSEO could not read the page: {e}",
+                                     "hint": "Try the normal fetch, or paste the page text yourself."})
+            return
+        self.db.add_run_cost(run_id, res["cost"])
+        page = Page(role=role, url=url, final_url=url, fetch_method="dataforseo", fetched_at=res["fetched_at"])
+        head: dict = {}
+        try:
+            ip = await self.client.call(EP_INSTANT, {"url": url, "enable_javascript": True},
+                                        estimate=self.s.price_instant_pages)
+            self.db.add_run_cost(run_id, ip["cost"])
+            head = (ip["result"] or [{}])[0] or {}
+        except DataForSEOError as e:
+            log.warning("instant_pages failed for %s: %s", url, e)
+        try:
+            page = from_content_parsing((res["result"] or [{}])[0], page)
+            apply_instant_pages(head, page)
+        except ExtractionError as e:
+            self.db.save_page(run_id, role, status="error",
+                              error={"code": "empty", "message": str(e), "hint": "Paste the page text yourself."})
+            return
+        self._save_ok(run_id, page)
 
     def _save_ok(self, run_id: int, page: Page) -> None:
         d = page.to_dict()
@@ -323,7 +373,9 @@ class AuditService:
         run = self.db.get_run(run_id)
         if not run:
             raise AuditError("That audit was not found.", 404)
-        if run["status"] == "done":
+        if run["status"] == "running":
+            raise AuditError("This audit is still running.", 409)
+        if run["status"] == "done" and body.method != "dataforseo":
             raise AuditError("This audit is finished. Use Re-run for a fresh one.", 409)
         url = self.db.pages(run_id)[role]["url"]
         if body.method == "fetch":
@@ -336,16 +388,6 @@ class AuditService:
                 raise AuditError(str(e)) from None
             self._save_ok(run_id, page)
         else:
-            res = await self.client.call(EP_CONTENT, {"url": url, "enable_javascript": True},
-                                         estimate=self.s.price_content_parsing)
-            self.db.add_run_cost(run_id, res["cost"])
-            page = Page(role=role, url=url, final_url=url, fetch_method="dataforseo", fetched_at=res["fetched_at"])
-            try:
-                page = from_content_parsing((res["result"] or [{}])[0], page)
-            except ExtractionError as e:
-                self.db.save_page(run_id, role, status="error",
-                                  error={"code": "empty", "message": str(e), "hint": "Paste the page text yourself."})
-                return self.public_run(run_id)
-            self._save_ok(run_id, page)
+            await self._fetch_dataforseo(run_id, role, url)
         await self._finish(run_id)
         return self.public_run(run_id)
