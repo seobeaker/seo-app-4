@@ -210,3 +210,23 @@ def from_content_parsing(result: dict, page: Page) -> Page:
     if not words(page.text):
         raise ExtractionError("DataForSEO could not find readable text on that page either.")
     return page
+
+
+def apply_instant_pages(result: dict, page: Page) -> Page:
+    """Add title, meta description and headings from a DataForSEO On-Page Instant Pages result
+    (tasks[0].result[0]). Accepts items[].meta or items[].html_page.meta."""
+    items = (result or {}).get("items") or []
+    item = (items[0] if items else None) or {}
+    meta = item.get("meta") or (item.get("html_page") or {}).get("meta") or {}
+    if not meta:
+        page.warnings.append("The page title and meta description could not be read, so they are left out of the score.")
+        return page
+    page.title = _clean(meta.get("title"))
+    page.meta_description = _clean(meta.get("description"))
+    page.title_available = True
+    htags = meta.get("htags") or {}
+    heads = [{"level": int(k[1]), "text": _clean(t)} for k in ("h1", "h2", "h3", "h4", "h5", "h6")
+             for t in (htags.get(k) or []) if isinstance(t, str) and _clean(t)]
+    if heads:
+        page.headings = heads
+    return page

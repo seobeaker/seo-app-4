@@ -44,4 +44,11 @@ def respond(endpoint: str, body: list | None) -> dict:
         return _ok([{"crawl_progress": "finished", "items_count": 1,
                      "items": [{"type": "content_parsing_element", "fetch_time": "2026-12-03 00:00:00 +00:00",
                                 "status_code": 200, "url": t.get("url"), "page_content": SAMPLE_PAGE}]}], 0.0015)
+    if endpoint == "on_page/instant_pages":
+        t = (body or [{}])[0]
+        return _ok([{"crawl_progress": "finished", "items_count": 1, "items": [{
+            "resource_type": "html", "status_code": 200, "url": t.get("url"),
+            "meta": {"title": "Sample page title", "description": "Sample meta description.",
+                     "htags": {"h1": ["Sample page fetched in sample data mode"], "h2": ["What this sample shows"]}}}]}],
+                   0.0015)
     raise ValueError(f"mock: no sample for {endpoint}")

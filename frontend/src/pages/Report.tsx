@@ -142,7 +142,9 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
           <div className="hstats">
             {report.stats.map((s) => <div key={s.label}><span className="v">{s.value}</span><span className="s">{s.label}</span></div>)}
           </div>
-          {report.scores.user.partial && <p className="small">Content-only score: the keyword-coverage part (25 points) is added in Phase 2, so this is worked out from the other 75.</p>}
+          {report.scores.user.partial && <p className="small">Content-only score: it measures depth and writing, not why a page ranks. Rankings also depend on links,
+            site authority and how many searched phrases a page covers, so a page that ranks lower can still score higher here. The 25 points for
+            keyword coverage are added in Phase 2; until then the score is worked out from the other 75.</p>}
         </div>
       </section>
 

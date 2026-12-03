@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 from . import mock
 from .analyzers.base import AuditContext, run_all
 from .config import Settings
-from .core.extractor import ExtractionError, Page, extract_html, extract_text, from_content_parsing
+from .core.extractor import (ExtractionError, Page, apply_instant_pages, extract_html, extract_text,
+                             from_content_parsing)
 from .core.fetcher import FetchError, fetch_html, now_iso
 from .core.safety import UnsafeURL, check_url_shape
 from .core.tokenizer import tokenize
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 EP_LOCATIONS = "dataforseo_labs/locations_and_languages"
 EP_USER = "appendix/user_data"
 EP_CONTENT = "on_page/content_parsing/live"
+EP_INSTANT = "on_page/instant_pages"
 ROLES = ("user", "competitor")
 
 
@@ -199,9 +201,10 @@ class AuditService:
         self.http = None  # optional httpx.AsyncClient for page fetches (tests inject a fake one)
 
     def estimate(self) -> dict:
-        return {"estimated_usd": 0.0, "fallback_page_usd": self.s.price_content_parsing,
+        fallback = round(self.s.price_content_parsing + self.s.price_instant_pages, 5)
+        return {"estimated_usd": 0.0, "fallback_page_usd": fallback,
                 "note": "A normal audit makes no DataForSEO calls. The DataForSEO page fetch for a blocked page "
-                        f"costs about ${self.s.price_content_parsing:.4f} and only runs when you choose it."}
+                        f"costs about ${fallback:.4f} and only runs when you choose it."}
 
     async def create(self, req: AuditRequest) -> int:
         try:
@@ -340,8 +343,18 @@ class AuditService:
                                          estimate=self.s.price_content_parsing)
             self.db.add_run_cost(run_id, res["cost"])
             page = Page(role=role, url=url, final_url=url, fetch_method="dataforseo", fetched_at=res["fetched_at"])
+            # Instant Pages adds the title, meta description and headings. Not fatal if it fails.
+            head: dict = {}
+            try:
+                ip = await self.client.call(EP_INSTANT, {"url": url, "enable_javascript": True},
+                                            estimate=self.s.price_instant_pages)
+                self.db.add_run_cost(run_id, ip["cost"])
+                head = (ip["result"] or [{}])[0] or {}
+            except DataForSEOError as e:
+                log.warning("instant_pages failed for %s: %s", url, e)
             try:
                 page = from_content_parsing((res["result"] or [{}])[0], page)
+                apply_instant_pages(head, page)
             except ExtractionError as e:
                 self.db.save_page(run_id, role, status="error",
                                   error={"code": "empty", "message": str(e), "hint": "Paste the page text yourself."})

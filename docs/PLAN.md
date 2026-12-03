@@ -46,7 +46,7 @@ reopening a run renders stored data only.
 | --- | --- | --- |
 | Country list (cached 30 days; built-in list without a login) | `GET /v3/dataforseo_labs/locations_and_languages` | free |
 | Test connection | `GET /v3/appendix/user_data` | free |
-| Page fetch fallback (only when clicked) | `POST /v3/on_page/content_parsing/live` with `enable_javascript: true` | about $0.0015 |
+| Page fetch fallback (only when clicked) | `POST /v3/on_page/content_parsing/live` (body text) + `POST /v3/on_page/instant_pages` (title, meta, headings), both with `enable_javascript: true` | about $0.003 |
 
 Phase 2 adds `dataforseo_labs/google/ranked_keywords/live` for both page URLs (the page target must start with
 `https://` or DataForSEO returns the whole domain), with intent and difficulty read from the same response and

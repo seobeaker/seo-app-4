@@ -28,7 +28,7 @@ Some shops refuse automated visits (for example `403 Forbidden`). The run then s
 
 - **Try again**
 - **Use DataForSEO page fetch**: DataForSEO's On-Page content parsing with JavaScript turned on
-  (about $0.0015 a page; the real cost is read from the response). Needs your DataForSEO login on Settings.
+  plus Instant Pages for the title, meta description and headings (about $0.003 a page in total; the real cost is read from the response). Needs your DataForSEO login on Settings.
 - **Paste the page text**: copy the main text (or the HTML from View Source) into the box.
 
 ### The checks, in plain English
@@ -40,7 +40,7 @@ Some shops refuse automated visits (for example `403 Forbidden`). The run then s
 | **Over-used words** | Words your page uses at least 2.5x as often (as a share of all words) as the page that ranks. |
 | **Most-used phrases** | 2- and 3-word phrases that start and end with a real word ("add to cart", "wedding guest"). |
 | **Long phrases tied to the keyword** | Different 4-word phrases on the page that include a word from the keyword. |
-| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, on-page basics 10. The 25 points for covering the competitor's ranked phrases arrive in Phase 2, so Phase 1 scores are worked out from 75 and marked "content-only". |
+| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, on-page basics 10. The 25 points for covering the competitor's ranked phrases arrive in Phase 2, so Phase 1 scores are worked out from 75 and marked "content-only". A content-only score measures depth and writing, not ranking: a page that ranks lower (on links or authority) can still score higher. A title or meta description that couldn't be read is left out of the score, not counted as missing. |
 
 These are rules of thumb from ordinary writing, **not Google ranking factors**. Zipf's law is a diagnostic
 lens. Every threshold, weight and label lives in [`backend/app/rules.toml`](backend/app/rules.toml), so you can
@@ -71,7 +71,7 @@ works for real.
 
 ## 3. Cost and safety
 
-- A normal audit: **$0**. DataForSEO page fetch: about **$0.0015 a page**, only when you click it.
+- A normal audit: **$0**. DataForSEO page fetch: about **$0.003 a page**, only when you click it.
 - Daily spend cap (default $2, `DAILY_SPEND_CAP_USD`). DataForSEO answers are cached for 7 days.
 - The backend refuses addresses on your computer or private network (basic SSRF protection), follows at most 5
   redirects (each one checked), stops at 5 MB, and treats page text as data only.

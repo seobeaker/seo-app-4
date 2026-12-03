@@ -70,7 +70,11 @@ def test_dataforseo_page_fetch_fallback_in_sample_mode(client):
     run_id = start(client)
     r = client.post(f"/api/runs/{run_id}/pages/competitor/retry", json={"method": "dataforseo"}).json()
     assert r["status"] == "done" and r["pages"]["competitor"]["fetch_method"] == "dataforseo"
-    assert r["actual_cost"] > 0
+    assert r["actual_cost"] == 0.003  # content parsing + instant pages
+    comp = r["report"]["pages"]["competitor"]
+    assert comp["page"]["title"] == "Sample page title" and comp["metrics"]["in_title"] is False
+    assert comp["page"]["headings"][0] == {"level": 1, "text": "Sample page fetched in sample data mode"}
+    assert any("read different ways" in w for w in r["report"]["warnings"])
 
 
 def test_validation_and_same_url(client):

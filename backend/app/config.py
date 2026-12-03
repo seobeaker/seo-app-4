@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # Used only for the estimate shown before you click. The real cost is read from the response.
     # Check https://dataforseo.com/pricing/on-page/onpage-api.
     price_content_parsing: float = 0.0015
+    # Instant Pages (same fallback): title, meta description and headings, which content parsing doesn't return.
+    price_instant_pages: float = 0.0015
 
     # Page fetching
     fetch_timeout_seconds: float = 20.0
