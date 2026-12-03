@@ -1,0 +1,19 @@
+# Local: docker compose up -d --build  ->  http://localhost:8083
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false   # optional: the DataForSEO login can go on the Settings page instead
+    environment:
+      DATABASE_PATH: /data/app.db
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    depends_on: [backend]
+    ports:
+      - "127.0.0.1:8083:80"
+    restart: unless-stopped

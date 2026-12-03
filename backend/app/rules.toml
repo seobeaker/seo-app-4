@@ -1,0 +1,90 @@
+# Every threshold, weight and label the analysis uses. One place to tune them.
+# These are rules of thumb from ordinary writing, NOT Google targets.
+
+[tokens]
+min_length = 2                 # shortest word kept
+
+[zipf]
+# Words used only once form a flat plateau at the end of the curve that bends the slope on short
+# pages. true = fit on words used at least twice (the plateau is still drawn on the chart).
+trim_single_use_tail = true
+min_points_after_trim = 10     # if trimming would leave fewer ranks than this, fit on all ranks
+low_sample_words = 300         # below this, results are marked "short page: treat as rough"
+chart_points = 160             # max points sent to the chart (log-spaced)
+
+[overused]
+# "other_page": compare each word's share of the page with its share of the other page (default).
+# "zipf_curve": expected count from the page's own fitted Zipf curve at the word's rank (original spec rule).
+method = "other_page"
+min_expected_share = 0.003     # floor for words the other page rarely uses (0.3% of its words)
+min_multiple = 2.5             # actual / expected count
+min_count = 3                  # ignore words used fewer times than this
+top_n = 8
+
+[phrases]
+top_n = 8
+long_phrase_words = 4          # "long phrase" = this many words
+
+[extract]
+# If the main-content extractor keeps less than this share of the words found by plain tag stripping,
+# use the plain version instead (category pages often lose their copy to the extractor).
+min_main_share = 0.4
+
+[language]
+min_words_to_check = 80
+min_stopword_share = 0.15      # English text is usually 35-55% common words
+
+# Plain-English bands --------------------------------------------------------------------------
+[labels.alpha]                 # Zipf slope -> "Word variety"
+low = 0.8
+high = 1.2
+below = "Too scattered / list-like"
+natural = "Natural mix of words"
+above = "Repeats a few words a lot"
+
+[labels.r2]                    # Zipf fit -> "Natural writing score"
+natural = 0.90
+mostly = 0.80
+natural_label = "Reads naturally"
+mostly_label = "Mostly natural"
+unusual_label = "Unusual pattern (may look templated or repetitive)"
+
+[density]                      # keyword density, percent of all words
+ideal_low = 0.5
+ideal_high = 3.0
+zero_at = 6.0                  # score falls to 0 at this density
+
+# Score (0 to 100) --------------------------------------------------------------------------------
+[score.weights]
+writing = 25                   # word variety + natural writing score
+depth = 25                     # word count relative to the other page
+density = 15                   # keyword density balance
+coverage = 25                  # competitor's ranked phrases found in the page text (Phase 2)
+basics = 10                    # keyword in title, H1, meta; subheadings
+
+[score.writing]
+alpha_zero_distance = 0.5      # alpha this far outside the natural band scores 0
+r2_zero_at = 0.60              # R squared at or below this scores 0
+
+[score.basics]
+title = 3
+h1 = 3
+meta = 2
+headings = 2
+headings_full_at = 3           # H2+H3 count that earns the full headings points
+
+[grades]
+A = 85
+B = 70
+C = 55                         # below C = D
+
+# Page blocks (simple text patterns, matched in headings and text; change for your niche) ---------
+[blocks.faq]
+label = "FAQ"
+heading_patterns = ["faq", "frequently asked", "common questions", "questions and answers", "q&a"]
+schema_types = ["FAQPage"]
+
+[blocks.size_guide]
+label = "Size guide"
+heading_patterns = ["size guide", "size chart", "sizing", "fit guide", "measurements"]
+schema_types = []

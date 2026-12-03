@@ -1,0 +1,97 @@
+import httpx
+
+from .pages import FULL, THIN
+
+USER = "https://93.184.215.14/collections/midi-dresses"
+COMP = "https://93.184.215.15/dresses/midi"
+
+
+def fake_web(blocked: set[str] = frozenset()):
+    def handler(req: httpx.Request):
+        url = str(req.url)
+        if url in blocked:
+            return httpx.Response(403)
+        html = THIN if url == USER else FULL
+        return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8"}, text=html)
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def start(client, **kw):
+    body = {"user_url": USER, "keyword": "midi dress", "competitor_url": COMP, "location_code": 2036,
+            "language_code": "en", "project": "Acme", **kw}
+    r = client.post("/api/runs", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_health_and_markets_without_login(client):
+    assert client.get("/api/health").json()["ok"] is True
+    m = client.get("/api/markets").json()
+    assert m["default"]["location_name"] == "Australia"
+
+
+def test_full_run_saved_and_reopened(client):
+    client.app.state.audits.http = fake_web()
+    run_id = start(client)
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["status"] == "done", run["progress"]
+    assert run["location_name"] == "Australia" and "scores_json" not in run and "page_json" not in str(run)
+    rep = client.get(f"/api/runs/{run_id}/report").json()
+    assert rep["scores"]["user"]["score"] < rep["scores"]["competitor"]["score"]
+    assert rep["scores"]["user"]["partial"] is True
+    assert rep["verdict"] and len(rep["stats"]) == 3
+    assert {r["key"] for r in rep["metrics_table"]} >= {"words", "variety", "density", "basics"}
+    assert rep["pages"]["user"]["zipf"]["low_sample"] is True
+    assert "midi" in {w["word"] for w in rep["pages"]["user"]["overused"]["words"]}
+    # Reopening uses stored data only: no fetch client needed any more.
+    client.app.state.audits.http = None
+    assert client.get(f"/api/runs/{run_id}/report").json() == rep
+    text = client.get(f"/api/runs/{run_id}/pages/user/text").json()
+    assert "Buy midi dresses online" in text["text"]
+    lst = client.get("/api/runs", params={"q": "midi"}).json()
+    assert lst["runs"][0]["id"] == run_id and lst["projects"] == ["Acme"]
+
+
+def test_blocked_page_then_paste(client):
+    client.app.state.audits.http = fake_web(blocked={COMP})
+    run_id = start(client)
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["status"] == "needs_input"
+    err = run["pages"]["competitor"]["error"]
+    assert err["code"] == "blocked" and "403" in err["message"] and err["hint"]
+    r = client.post(f"/api/runs/{run_id}/pages/competitor/retry",
+                    json={"method": "paste", "text": "# Midi dresses\nA midi dress for every occasion. " * 20})
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    assert r.json()["pages"]["competitor"]["fetch_method"] == "paste"
+
+
+def test_dataforseo_page_fetch_fallback_in_sample_mode(client):
+    client.app.state.audits.http = fake_web(blocked={COMP})
+    run_id = start(client)
+    r = client.post(f"/api/runs/{run_id}/pages/competitor/retry", json={"method": "dataforseo"}).json()
+    assert r["status"] == "done" and r["pages"]["competitor"]["fetch_method"] == "dataforseo"
+    assert r["actual_cost"] > 0
+
+
+def test_validation_and_same_url(client):
+    r = client.post("/api/runs", json={"user_url": "ftp://x.com/a", "keyword": "k", "competitor_url": COMP})
+    assert r.status_code == 422
+    r = client.post("/api/runs", json={"user_url": USER, "keyword": "k", "competitor_url": USER})
+    assert r.status_code == 400 and "same page" in r.json()["detail"]
+
+
+def test_private_address_refused_in_run(client):
+    run_id = start(client, user_url="http://127.0.0.1:8080/admin")
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["pages"]["user"]["error"]["code"] == "unsafe_url"
+
+
+def test_patch_rerun_delete(client):
+    client.app.state.audits.http = fake_web()
+    run_id = start(client)
+    r = client.patch(f"/api/runs/{run_id}", json={"notes": "before edits", "tags": ["q4", "dresses"], "project": "Beta"})
+    assert r.json()["notes"] == "before edits" and r.json()["tags"] == ["q4", "dresses"] and r.json()["project"] == "Beta"
+    new = client.post(f"/api/runs/{run_id}/rerun").json()
+    assert new["id"] != run_id and client.get(f"/api/runs/{new['id']}").json()["status"] == "done"
+    assert client.delete(f"/api/runs/{run_id}").json() == {"ok": True}
+    assert client.get(f"/api/runs/{run_id}").status_code == 404
