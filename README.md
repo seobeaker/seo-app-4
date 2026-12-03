@@ -1,3 +1,100 @@
-# seo-app-4: Zipf Content Gap Auditor
+# Search Lab: Zipf Content Gap Auditor (seo-app-4)
 
-Search Lab app that compares your page with a page that ranks, in plain English. Work in progress.
+Compare your page with a page that already ranks for your keyword, and see in plain English why yours may be
+thinner: how much it says, how varied the writing is, and which phrases it leans on. Same Search Lab look and
+setup as seo-app-1 to seo-app-3.
+
+![Report (sample pages)](docs/screenshot.png)
+
+**Status: Phase 1** (content analysis). Keyword data from DataForSEO (ranked keywords, gaps, intent,
+difficulty, actions) and the Excel / CSV export come in Phase 2. Those report sections show a "Phase 2" card for now.
+
+## What it does
+
+1. You enter **your URL**, the **target keyword**, a **competitor URL** that ranks for it, and the **market**
+   (default Australia, English). A project / client label and notes are optional.
+2. The app reads both pages (menus, header, footer, scripts and forms removed), counts the words, and runs the
+   checks below. Nothing is sent to DataForSEO, so a normal audit costs $0.
+3. The report is saved automatically. Open it again from **Saved audits** exactly as it was: reopening never
+   fetches the pages again.
+
+Report sections in Phase 1: header, verdict with two scores, **Writing health** (two gauges plus a
+**Show the maths** toggle), side-by-side metrics, the vocabulary chart, most-used phrases, over-used words,
+notes, and a method footer that says how and when each page was read (with the exact text it read).
+
+### When a site blocks the app
+
+Some shops refuse automated visits (for example `403 Forbidden`). The run then stops for that page and offers:
+
+- **Try again**
+- **Use DataForSEO page fetch**: DataForSEO's On-Page content parsing with JavaScript turned on
+  (about $0.0015 a page; the real cost is read from the response). Needs your DataForSEO login on Settings.
+- **Paste the page text**: copy the main text (or the HTML from View Source) into the box.
+
+### The checks, in plain English
+
+| Shown as | What it is |
+| --- | --- |
+| **Word variety** | The Zipf slope (alpha): how fast word counts fall from the most-used word down. Below 0.8 = too scattered / list-like, 0.8 to 1.2 = natural mix, above 1.2 = repeats a few words a lot. |
+| **Natural writing score** | R squared of the Zipf fit, as a percentage. 90%+ reads naturally, 80 to 90% mostly natural, under 80% unusual pattern. |
+| **Over-used words** | Words your page uses at least 2.5x as often (as a share of all words) as the page that ranks. |
+| **Most-used phrases** | 2- and 3-word phrases that start and end with a real word ("add to cart", "wedding guest"). |
+| **Long phrases tied to the keyword** | Different 4-word phrases on the page that include a word from the keyword. |
+| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, on-page basics 10. The 25 points for covering the competitor's ranked phrases arrive in Phase 2, so Phase 1 scores are worked out from 75 and marked "content-only". |
+
+These are rules of thumb from ordinary writing, **not Google ranking factors**. Zipf's law is a diagnostic
+lens. Every threshold, weight and label lives in [`backend/app/rules.toml`](backend/app/rules.toml), so you can
+tune them without touching code. Pages under about 300 words are flagged as "treat as rough".
+
+## 1. Start it (Docker, simplest)
+
+Open Docker Desktop first, then in Terminal:
+
+```bash
+cd ~/Documents/SEO_Apps          # or wherever you keep the apps
+git clone https://github.com/seobeaker/seo-app-4.git
+cd seo-app-4
+docker compose up -d --build
+```
+
+Open **http://localhost:8083**. It uses 8083 so it runs next to seo-app-1 (8080), seo-app-2 (8081) and
+seo-app-3 (8082).
+
+## 2. DataForSEO login (optional in Phase 1)
+
+Only the DataForSEO page fetch fallback needs it now. Open **Settings** (gear icon), paste your **API** login and
+**API** password from https://app.dataforseo.com/api-access, press **Test connection** (free), then **Save**. It is
+saved only in `./data/app.db` on your computer. `.env` works too (`cp .env.example .env`).
+
+`DATAFORSEO_MOCK=true` in `.env` makes DataForSEO calls return built-in samples for free. Page reading still
+works for real.
+
+## 3. Cost and safety
+
+- A normal audit: **$0**. DataForSEO page fetch: about **$0.0015 a page**, only when you click it.
+- Daily spend cap (default $2, `DAILY_SPEND_CAP_USD`). DataForSEO answers are cached for 7 days.
+- The backend refuses addresses on your computer or private network (basic SSRF protection), follows at most 5
+  redirects (each one checked), stops at 5 MB, and treats page text as data only.
+
+## Your data and backups
+
+Everything (audits, the text each page had when it was read, cache, saved login) is in `./data/app.db` inside
+the app folder. Back it up by copying that file while the app is stopped. To keep it in a synced folder, change
+the `./data:/data` line in `docker-compose.yml` to that folder, for example
+`~/Library/CloudStorage/OneDrive/seo-app-4-data:/data`. A "Download database" button comes in Phase 3.
+
+## Development
+
+```bash
+# backend (Python 3.12)
+cd backend && python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest                                    # 39 tests, no network
+uvicorn app.main:app --reload --port 8004
+
+# frontend (Node 22)
+cd frontend && npm ci && npm test && npm run dev   # http://localhost:5176, proxies /api to :8004
+```
+
+Tech: Python FastAPI + httpx + trafilatura + NumPy + SQLite, React + TypeScript + Vite, Caddy in Docker.
+How it works inside: [docs/PLAN.md](docs/PLAN.md). VPS deploy: [docs/DEPLOY.md](docs/DEPLOY.md).

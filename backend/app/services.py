@@ -1,0 +1,351 @@
+"""Business logic: saved credentials, the markets list, and running an audit (fetch, extract, analyse, save)."""
+from __future__ import annotations
+
+import logging
+from dataclasses import fields
+from datetime import datetime, timedelta
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from . import mock
+from .analyzers.base import AuditContext, run_all
+from .config import Settings
+from .core.extractor import ExtractionError, Page, extract_html, extract_text, from_content_parsing
+from .core.fetcher import FetchError, fetch_html, now_iso
+from .core.safety import UnsafeURL, check_url_shape
+from .core.tokenizer import tokenize
+from .dataforseo import DataForSEOClient, DataForSEOError
+from .db import Database, utcnow
+from .rules import get_rules
+from .scoring.report import build_report
+
+log = logging.getLogger(__name__)
+
+EP_LOCATIONS = "dataforseo_labs/locations_and_languages"
+EP_USER = "appendix/user_data"
+EP_CONTENT = "on_page/content_parsing/live"
+ROLES = ("user", "competitor")
+
+
+# ---------------------------------------------------------------------------
+# Credentials (Settings page). Stored only in the local SQLite file under ./data, which git ignores.
+# ---------------------------------------------------------------------------
+class CredentialStore:
+    LOGIN, PASSWORD = "dfs_login", "dfs_password"
+
+    def __init__(self, settings: Settings, db: Database):
+        self.s, self.db = settings, db
+
+    def auth(self) -> tuple[str, str]:
+        login, pw = self.db.meta_get(self.LOGIN), self.db.meta_get(self.PASSWORD)
+        if login and pw:
+            return login, pw
+        return self.s.dataforseo_login, self.s.dataforseo_password
+
+    def status(self) -> dict:
+        saved = bool(self.db.meta_get(self.LOGIN) and self.db.meta_get(self.PASSWORD))
+        env = bool(self.s.dataforseo_login and self.s.dataforseo_password)
+        login = self.auth()[0]
+        return {
+            "login": login or "",
+            "password_set": saved or env,
+            "source": "app" if saved else "env" if env else "none",
+            "mock": self.s.dataforseo_mock,
+        }
+
+    def save(self, login: str, password: str | None) -> None:
+        self.db.meta_set(self.LOGIN, login.strip())
+        if password:
+            self.db.meta_set(self.PASSWORD, password)
+
+    def clear(self) -> None:
+        self.db.meta_delete(self.LOGIN)
+        self.db.meta_delete(self.PASSWORD)
+
+
+class CredentialsIn(BaseModel):
+    login: str = Field(min_length=3, max_length=200)
+    # Empty = keep the saved password (the page never receives it back).
+    password: str = Field(default="", max_length=200)
+
+
+class TestIn(BaseModel):
+    login: str = Field(default="", max_length=200)
+    password: str = Field(default="", max_length=200)
+
+
+async def test_connection(client: DataForSEOClient, creds: CredentialStore, body: TestIn) -> dict:
+    saved_login, saved_pw = creds.auth()
+    login = body.login.strip() or saved_login
+    password = body.password or (saved_pw if login == saved_login else "")
+    if not client.mock and not (login and password):
+        raise DataForSEOError("Enter your API login and API password first.", 400)
+    res = await client.call(EP_USER, None, method="GET", use_cache=False, auth=(login, password))
+    info = (res["result"] or [{}])[0] or {}
+    money = info.get("money") or {}
+    return {"ok": True, "login": info.get("login") or login, "balance_usd": money.get("balance"),
+            "mock": client.mock}
+
+
+# ---------------------------------------------------------------------------
+# Markets
+# ---------------------------------------------------------------------------
+class MarketService:
+    def __init__(self, settings: Settings, db: Database, client: DataForSEOClient):
+        self.s, self.db, self.client = settings, db, client
+
+    def _auth(self) -> tuple[str, str]:
+        return self.client.get_auth()
+
+    async def ensure(self, force: bool = False) -> None:
+        stamp = self.db.meta_get("markets_fetched_at")
+        fresh = stamp and utcnow() - datetime.fromisoformat(stamp) < timedelta(days=self.s.locations_ttl_days)
+        if fresh and not force and self.db.markets():
+            return
+        if not fresh and self.db.markets() and not self.client.mock and not all(self._auth()):
+            return  # built-in list already loaded and still no login
+        try:
+            res = await self.client.call(EP_LOCATIONS, None, method="GET", ttl_days=self.s.locations_ttl_days,
+                                         refresh=force)
+            real = True
+        except DataForSEOError:
+            # No login yet (Phase 1 works without one): use a short built-in list until the real one loads.
+            if self.db.markets():
+                return
+            res, real = mock.respond(EP_LOCATIONS, None)["tasks"][0], False
+        rows = []
+        for loc in res["result"] or []:
+            if not loc or not loc.get("location_code"):
+                continue
+            for lang in loc.get("available_languages") or []:
+                code = (lang or {}).get("language_code")
+                if not code:
+                    continue
+                rows.append({
+                    "location_code": int(loc["location_code"]), "location_name": loc.get("location_name") or "",
+                    "country_iso_code": loc.get("country_iso_code"), "language_code": code,
+                    "language_name": lang.get("language_name") or code,
+                })
+        if rows:
+            self.db.replace_markets(rows)
+            if real:
+                self.db.meta_set("markets_fetched_at", utcnow().isoformat())
+
+    async def list(self) -> dict:
+        await self.ensure()
+        markets = self.db.markets()
+        default = next((m for m in markets if m["country_iso_code"] == self.s.default_country_iso
+                        and m["language_code"] == self.s.default_language_code), None)
+        return {"markets": markets, "default": default or (markets[0] if markets else None)}
+
+
+# ---------------------------------------------------------------------------
+# Audits
+# ---------------------------------------------------------------------------
+class AuditRequest(BaseModel):
+    user_url: str = Field(min_length=8, max_length=2048)
+    keyword: str = Field(min_length=1, max_length=120)
+    competitor_url: str = Field(min_length=8, max_length=2048)
+    location_code: int = 2036
+    language_code: str = Field(default="en", max_length=10)
+    project: str = Field(default="", max_length=120)
+    notes: str = Field(default="", max_length=4000)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("user_url", "competitor_url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        v = v.strip()
+        if v and "://" not in v:
+            v = "https://" + v
+        try:
+            return check_url_shape(v)
+        except UnsafeURL as e:
+            raise ValueError(str(e)) from None
+
+    @field_validator("keyword", "project")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return " ".join(v.split())
+
+
+class RetryIn(BaseModel):
+    method: Literal["fetch", "dataforseo", "paste"]
+    text: str = Field(default="", max_length=2_000_000)
+
+
+class RunPatch(BaseModel):
+    notes: str | None = Field(default=None, max_length=4000)
+    tags: list[str] | None = Field(default=None, max_length=20)
+    project: str | None = Field(default=None, max_length=120)
+
+
+class AuditError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def page_from_snapshot(snap: dict) -> Page:
+    names = {f.name for f in fields(Page)}
+    data = {k: v for k, v in (snap.get("page") or {}).items() if k in names}
+    return Page(**{**data, "text": snap.get("extracted_text") or ""})
+
+
+class AuditService:
+    def __init__(self, settings: Settings, db: Database, client: DataForSEOClient, markets: MarketService):
+        self.s, self.db, self.client, self.markets = settings, db, client, markets
+        self.http = None  # optional httpx.AsyncClient for page fetches (tests inject a fake one)
+
+    def estimate(self) -> dict:
+        return {"estimated_usd": 0.0, "fallback_page_usd": self.s.price_content_parsing,
+                "note": "A normal audit makes no DataForSEO calls. The DataForSEO page fetch for a blocked page "
+                        f"costs about ${self.s.price_content_parsing:.4f} and only runs when you choose it."}
+
+    async def create(self, req: AuditRequest) -> int:
+        try:
+            await self.markets.ensure()
+        except DataForSEOError:
+            pass
+        if req.user_url.rstrip("/") == req.competitor_url.rstrip("/"):
+            raise AuditError("Your URL and the competitor URL are the same page.")
+        market = self.db.market(req.location_code, req.language_code) or {}
+        inputs = {**req.model_dump(), "location_name": market.get("location_name") or str(req.location_code),
+                  "language_name": market.get("language_name") or req.language_code}
+        return self.db.create_run(inputs)
+
+    def rerun(self, run_id: int) -> int:
+        run = self.db.get_run(run_id)
+        if not run:
+            raise AuditError("That audit was not found.", 404)
+        return self.db.create_run({**run["inputs"], "project": run.get("project") or "", "notes": run["notes"],
+                                   "tags": run["tags"]})
+
+    def public_run(self, run_id: int) -> dict:
+        run = self.db.get_run(run_id)
+        if not run:
+            raise AuditError("That audit was not found.", 404)
+        pages = self.db.pages(run_id)
+        run["pages"] = {role: {"url": p["url"], "status": p["status"], "error": p["error"],
+                               "fetch_method": p["fetch_method"], "word_count": p["word_count"]}
+                        for role, p in pages.items()}
+        return run
+
+    def page_text(self, run_id: int, role: str) -> dict:
+        snap = self.db.pages(run_id).get(role)
+        if not snap:
+            raise AuditError("That page was not found.", 404)
+        return {"url": snap["url"], "fetched_at": snap["fetched_at"], "fetch_method": snap["fetch_method"],
+                "text": snap["extracted_text"] or ""}
+
+    def patch(self, run_id: int, body: RunPatch) -> dict:
+        if not self.db.get_run(run_id):
+            raise AuditError("That audit was not found.", 404)
+        fields_: dict = {}
+        if body.notes is not None:
+            fields_["notes"] = body.notes
+        if body.tags is not None:
+            fields_["tags"] = ",".join(t.strip().replace(",", " ") for t in body.tags if t.strip())
+        if body.project is not None:
+            fields_["project_id"] = self.db.project_id(body.project)
+        if fields_:
+            self.db.update_run(run_id, **fields_)
+        return self.public_run(run_id)
+
+    # ---- the pipeline ----------------------------------------------------
+    async def process(self, run_id: int) -> None:
+        """Fetch any page not yet fetched, then analyse when both are ready. Never raises."""
+        try:
+            pages = self.db.pages(run_id)
+            for i, role in enumerate(ROLES):
+                snap = pages[role]
+                if snap["status"] == "ok":
+                    continue
+                who = "your page" if role == "user" else "the competitor page"
+                self.db.update_run(run_id, status="running", progress={"step": f"Fetching {who}", "pct": 10 + 35 * i})
+                await self._fetch_one(run_id, role, snap["url"])
+            await self._finish(run_id)
+        except Exception as e:  # noqa: BLE001 - the run must end in a readable state
+            log.exception("audit %s failed", run_id)
+            self.db.update_run(run_id, status="failed",
+                               progress={"step": "Something went wrong while analysing", "pct": 100, "error": str(e)})
+
+    async def _fetch_one(self, run_id: int, role: str, url: str) -> None:
+        page = Page(role=role, url=url)
+        try:
+            res = await fetch_html(url, self.s, self.http)
+            page.final_url, page.http_status, page.fetched_at = res.url, res.http_status, res.fetched_at
+            page = extract_html(res.html, page)
+            self._save_ok(run_id, page)
+        except FetchError as e:
+            self.db.save_page(run_id, role, status="error", error=e.to_dict())
+        except ExtractionError as e:
+            self.db.save_page(run_id, role, status="error",
+                              error={"code": "empty", "message": str(e),
+                                     "hint": "Try the DataForSEO page fetch (it can run JavaScript), or paste the text."})
+
+    def _save_ok(self, run_id: int, page: Page) -> None:
+        d = page.to_dict()
+        text = d.pop("text")
+        self.db.save_page(run_id, page.role, status="ok", page=d, text=text)
+
+    async def _finish(self, run_id: int) -> None:
+        pages = self.db.pages(run_id)
+        if any(p["status"] != "ok" for p in pages.values()):
+            self.db.update_run(run_id, status="needs_input",
+                               progress={"step": "A page could not be fetched. Choose another way below.", "pct": 50})
+            return
+        self.db.update_run(run_id, status="running", progress={"step": "Analysing the writing", "pct": 85})
+        run = self.db.get_run(run_id)
+        rules = get_rules()
+        page_objs, results = {}, {}
+        tokens = {}
+        for role in ROLES:
+            page_objs[role] = page_from_snapshot(pages[role])
+            tokens[role] = tokenize(page_objs[role].text)
+        for role, other in (("user", "competitor"), ("competitor", "user")):
+            ctx = AuditContext(keyword=run["keyword"], rules=rules, other_tokens=tokens[other])
+            page = page_objs[role]
+            results[role] = run_all(page, tokens[role], ctx)
+            self.db.save_page(run_id, role, status="ok", page={k: v for k, v in page.to_dict().items() if k != "text"},
+                              text=page.text, analysis={k: r.findings for k, r in results[role].items()})
+        report = build_report(run["inputs"], page_objs, results, rules, run["created_at"])
+        report["actual_cost"] = round(self.db.get_run(run_id)["actual_cost"], 5)
+        scores = {role: {"score": report["scores"][role]["score"], "grade": report["scores"][role]["grade"]}
+                  for role in ROLES}
+        self.db.update_run(run_id, status="done", scores=scores, report=report,
+                           progress={"step": "Done", "pct": 100})
+
+    async def retry(self, run_id: int, role: str, body: RetryIn) -> dict:
+        if role not in ROLES:
+            raise AuditError("Unknown page.", 404)
+        run = self.db.get_run(run_id)
+        if not run:
+            raise AuditError("That audit was not found.", 404)
+        if run["status"] == "done":
+            raise AuditError("This audit is finished. Use Re-run for a fresh one.", 409)
+        url = self.db.pages(run_id)[role]["url"]
+        if body.method == "fetch":
+            await self._fetch_one(run_id, role, url)
+        elif body.method == "paste":
+            page = Page(role=role, url=url, fetch_method="paste", fetched_at=now_iso())
+            try:
+                page = extract_text(body.text, page)
+            except ExtractionError as e:
+                raise AuditError(str(e)) from None
+            self._save_ok(run_id, page)
+        else:
+            res = await self.client.call(EP_CONTENT, {"url": url, "enable_javascript": True},
+                                         estimate=self.s.price_content_parsing)
+            self.db.add_run_cost(run_id, res["cost"])
+            page = Page(role=role, url=url, final_url=url, fetch_method="dataforseo", fetched_at=res["fetched_at"])
+            try:
+                page = from_content_parsing((res["result"] or [{}])[0], page)
+            except ExtractionError as e:
+                self.db.save_page(run_id, role, status="error",
+                                  error={"code": "empty", "message": str(e), "hint": "Paste the page text yourself."})
+                return self.public_run(run_id)
+            self._save_ok(run_id, page)
+        await self._finish(run_id)
+        return self.public_run(run_id)

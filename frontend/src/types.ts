@@ -1,0 +1,110 @@
+export interface Market {
+  location_code: number;
+  location_name: string;
+  language_code: string;
+  language_name: string;
+  country_iso_code: string | null;
+}
+
+export interface Health { ok: boolean; mock: boolean; credentials_set: boolean; phase: number; fallback_page_usd: number }
+export interface Usage { spent_today_usd: number; spent_total_usd: number; cap_usd: number }
+export interface CredStatus { login: string; password_set: boolean; source: "app" | "env" | "none"; mock: boolean }
+
+export interface AuditInput {
+  user_url: string;
+  keyword: string;
+  competitor_url: string;
+  location_code: number;
+  language_code: string;
+  project: string;
+  notes: string;
+}
+
+export type Role = "user" | "competitor";
+export interface PageError { code: string; message: string; hint: string; http_status: number | null }
+export interface PageState { url: string; status: "pending" | "ok" | "error"; error: PageError | null; fetch_method: string | null; word_count: number | null }
+
+export interface Run {
+  id: number;
+  created_at: string;
+  updated_at: string;
+  keyword: string;
+  location_name: string | null;
+  language_code: string | null;
+  language_name: string | null;
+  status: "running" | "needs_input" | "done" | "failed";
+  progress: { step: string; pct: number; error?: string };
+  inputs: AuditInput & { location_name: string; language_name: string; tags?: string[] };
+  scores: Record<Role, { score: number; grade: string }> | null;
+  report: Report | null;
+  actual_cost: number;
+  notes: string;
+  tags: string[];
+  project: string | null;
+  pages: Record<Role, PageState>;
+}
+
+export interface RunListItem {
+  id: number;
+  created_at: string;
+  keyword: string;
+  location_name: string | null;
+  status: Run["status"];
+  scores: Run["scores"];
+  user_url: string;
+  competitor_url: string;
+  notes: string;
+  tags: string[];
+  project: string | null;
+  actual_cost: number;
+}
+
+export interface Band { zone: string | null; label: string; percent?: number | null }
+export interface PhraseRow { phrase: string; count: number; words: number }
+export interface OverusedRow { word: string; count: number; expected: number; multiple: number; other_count?: number }
+
+export interface PageView {
+  page: {
+    role: Role; url: string; final_url: string; fetch_method: string; http_status: number | null; fetched_at: string;
+    title: string; meta_description: string; lang: string; headings: { level: number; text: string }[];
+    extraction: string; title_available: boolean; word_preview: string;
+  };
+  zipf: { alpha: number | null; r2: number | null; n_points: number; trimmed: boolean; low_sample: boolean; words: number;
+    chart: { points: [number, number][]; fit_line: [number, number][] } };
+  overused: { words: OverusedRow[]; total: number; method: "other_page" | "zipf_curve" };
+  phrases: { top: PhraseRow[]; long_phrases: number; long_phrase_examples: string[] };
+  metrics: {
+    words: number; unique_words: number; keyword_occurrences: number; keyword_density: number; subheadings: number;
+    in_title: boolean | null; in_h1: boolean; in_meta: boolean | null; blocks: Record<string, boolean>;
+    images: { total: number; with_alt: number }; links: { internal: number; external: number };
+  };
+  labels: { alpha: Band; r2: Band; alpha_short: string; r2_short: string };
+}
+
+export interface ScorePart { key: string; label: string; weight: number; points: number | null; available: boolean }
+export interface Score { score: number; grade: string; parts: ScorePart[]; partial: boolean; points: number; possible: number }
+
+export interface MetricRow { key: string; label: string; user: string | number | null; competitor: string | number | null; meaning: string; status: string }
+
+export interface Report {
+  version: number;
+  created_at: string;
+  inputs: Run["inputs"];
+  pages: Record<Role, PageView>;
+  scores: Record<Role, Score>;
+  verdict: string[];
+  stats: { value: string; label: string }[];
+  metrics_table: MetricRow[];
+  phrases_reading: string;
+  overused_line: string;
+  warnings: string[];
+  keyword_data: { available: boolean; note: string };
+  thresholds: {
+    alpha: { low: number; high: number }; r2: { natural: number; mostly: number };
+    density: { ideal_low: number; ideal_high: number }; overused: { min_multiple: number; method: string };
+    zipf: { trim_single_use_tail: boolean; low_sample_words: number };
+  };
+  sentences: { alpha: Record<string, string>; r2: Record<string, string> };
+  sources: string[];
+  actual_cost: number;
+}
