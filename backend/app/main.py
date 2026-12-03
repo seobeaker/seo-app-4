@@ -58,7 +58,8 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
     async def health(request: Request):
         st = request.app.state.creds.status()
         return {"ok": True, "mock": settings.dataforseo_mock, "credentials_set": st["password_set"],
-                "phase": 1, "fallback_page_usd": round(settings.price_content_parsing + settings.price_instant_pages, 5)}
+                "phase": 1, "fallback_page_usd": round(settings.price_content_parsing + settings.price_instant_pages, 5),
+                "read_via": request.app.state.audits.read_via()}
 
     @app.get("/api/usage")
     async def usage(request: Request):

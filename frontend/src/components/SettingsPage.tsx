@@ -73,7 +73,7 @@ export default function SettingsPage({ creds, onChange }: { creds: CredStatus | 
             <li><b>2.</b><span>Open <b>API Access</b>. Copy the API login and the API password shown there.</span></li>
             <li><b>3.</b><span>Paste them here, press <b>Test connection</b>, then <b>Save</b>.</span></li>
           </ul>
-          <div className="note" style={{ marginTop: 20 }}>Test connection is free. A normal audit makes no DataForSEO calls yet. The DataForSEO page fetch, for pages that block the app, costs about $0.003 a page and only runs when you choose it. Keyword data arrives in Phase 2.</div>
+          <div className="note" style={{ marginTop: 20 }}>Test connection is free. Each audit reads both pages through DataForSEO (On-Page content parsing and Instant Pages), about $0.003 a page, so about $0.006 an audit. Keyword data arrives in Phase 2.</div>
         </div>
       </section>
     </main>

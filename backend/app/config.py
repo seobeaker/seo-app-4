@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     # Instant Pages (same fallback): title, meta description and headings, which content parsing doesn't return.
     price_instant_pages: float = 0.0015
 
+    # How pages are read. "dataforseo" (default): both pages through DataForSEO On-Page (content parsing +
+    # Instant Pages), so they are always read the same way (about $0.003 a page). "auto": a free normal fetch first,
+    # DataForSEO only when you choose it for a blocked page. Sample data mode always uses "auto".
+    read_pages_via: str = "dataforseo"
+
     # Page fetching
     fetch_timeout_seconds: float = 20.0
     fetch_max_bytes: int = 5_000_000

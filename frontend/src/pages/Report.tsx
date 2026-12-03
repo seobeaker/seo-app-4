@@ -98,10 +98,10 @@ function FixPage({ run, role, health, creds, onDone }: {
       <div className="alert info"><Info /><div><b>{err.message}</b> {err.hint}</div></div>
       {msg && <div className="alert err"><Alert /><div>{msg}</div></div>}
       <div className="row">
-        <button className="ghost" onClick={() => void go("fetch")} disabled={!!busy}>{busy === "fetch" ? "Trying…" : "Try again"}</button>
+        <button className="ghost" onClick={() => void go("fetch")} disabled={!!busy}>{busy === "fetch" ? "Trying…" : "Try the normal fetch (free)"}</button>
         {canDfs
           ? <button className="pill sm" onClick={() => void go("dataforseo")} disabled={!!busy}>
-              {busy === "dataforseo" ? <><span className="spin" />Fetching through DataForSEO…</> : <>Use DataForSEO page fetch (about {usd(health?.fallback_page_usd ?? 0.0015)})</>}
+              {busy === "dataforseo" ? <><span className="spin" />Fetching through DataForSEO…</> : <>{run.pages[role].error?.code === "dataforseo" ? "Try DataForSEO again" : "Use DataForSEO page fetch"} (about {usd(health?.fallback_page_usd ?? 0.003, 3)})</>}
             </button>
           : <span className="small">DataForSEO page fetch needs your login on <a className="link" href="#settings">Settings</a>.</span>}
         <button className="link" onClick={() => setPaste(!paste)}>{paste ? "Hide paste box" : "Paste the page text instead"}</button>

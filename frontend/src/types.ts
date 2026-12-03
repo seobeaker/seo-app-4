@@ -6,7 +6,7 @@ export interface Market {
   country_iso_code: string | null;
 }
 
-export interface Health { ok: boolean; mock: boolean; credentials_set: boolean; phase: number; fallback_page_usd: number }
+export interface Health { ok: boolean; mock: boolean; credentials_set: boolean; phase: number; fallback_page_usd: number; read_via: "auto" | "dataforseo" }
 export interface Usage { spent_today_usd: number; spent_total_usd: number; cap_usd: number }
 export interface CredStatus { login: string; password_set: boolean; source: "app" | "env" | "none"; mock: boolean }
 
