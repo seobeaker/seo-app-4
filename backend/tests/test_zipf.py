@@ -44,3 +44,15 @@ def test_expected_count_and_chart():
     assert expected_count(res, 1) > expected_count(res, 10)
     pts = chart_points(zipf_tokens(1.0, vocab=1000, n=30000), 50)
     assert len(pts) <= 52 and pts[0][0] == 1 and pts[-1][0] == 1000
+
+
+def test_word_bank_shares_and_chips():
+    from app.analyzers.zipf import word_bank
+    from app.rules import get_rules as load_rules
+    from app.core.tokenizer import tokenize
+
+    text = " ".join(["dress"] * 30 + ["midi"] * 20 + [f"word{chr(97 + i % 26)}{chr(97 + i // 26)}" for i in range(50)])
+    bank = word_bank(tokenize(text), load_rules())
+    assert bank["top_share"] + bank["next_share"] + bank["rest_share"] == 100
+    assert bank["top_share"] == 58  # dress 30 + midi 20 + 8 single words = 58 of 100
+    assert bank["top_words"][0] == {"word": "dress", "count": 30}

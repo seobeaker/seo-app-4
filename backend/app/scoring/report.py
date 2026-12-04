@@ -23,6 +23,7 @@ def page_view(page: dict, results: dict, rules: dict) -> dict:
         "page": page,
         "zipf": {**{k: z[k] for k in ("alpha", "r2", "n_points", "trimmed", "low_sample", "words")},
                  "chart": results["zipf"].chart_data},
+        "bank": z["bank"],
         "overused": results["overused"].findings,
         "phrases": results["phrases"].findings,
         "metrics": m,
@@ -74,18 +75,172 @@ def verdict(u: dict, c: dict, su: dict, sc: dict, keyword: str, rules: dict) -> 
         out.append(f"It covers {ul} long phrases tied to the keyword, against {cl} on the competitor.")
     return out[:3]
 
+SCORE_WORD_FALLBACK = "Needs work"
+
+
+def score_word(score: float, rules: dict) -> str:
+    for word, minimum in sorted(rules["score_words"].items(), key=lambda kv: -kv[1]):
+        if score >= minimum:
+            return word
+    return SCORE_WORD_FALLBACK
+
+
+def compare(a: float, b: float, rules: dict) -> str:
+    """Ahead / On par / Behind for counts where more is better (words, subheadings, phrases)."""
+    wb = rules["word_bank"]
+    if b <= 0:
+        return "Ahead" if a > 0 else "On par"
+    r = a / b
+    return "Ahead" if r >= wb["ahead_ratio"] else "Behind" if r < wb["behind_ratio"] else "On par"
+
+
+def natural_status(u: dict, c: dict, rules: dict) -> str:
+    up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
+    if up is None or cp is None:
+        return "On par"
+    pts = rules["word_bank"]["natural_points"]
+    if u["labels"]["r2"]["zone"] == "unusual" and c["labels"]["r2"]["zone"] != "unusual":
+        return "Behind"
+    return "Behind" if cp - up >= pts else "Ahead" if up - cp >= pts else "On par"
+
+
+def _quote_list(ws: list[str]) -> str:
+    q = [f'"{w}"' for w in ws]
+    return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " and " + q[-1]
+
+
+def _block_label(labels: list[str]) -> str:
+    """["FAQ", "Size guide"] -> "FAQ or size guide" """
+    out = [x if x.isupper() else x.lower() for x in labels]
+    if out and not out[0].isupper():
+        out[0] = out[0][0].upper() + out[0][1:]
+    return " or ".join(out)
+
+
+def checks(u: dict, c: dict, rules: dict) -> list[dict]:
+    """The four plain check cards on the verdict: Length, Repetition, Reads naturally, Answers questions.
+    Each has a status (ahead / par / behind), both numbers and one thing to do."""
+    wb = rules["word_bank"]
+    um, cm = u["metrics"], c["metrics"]
+    out = []
+
+    st = compare(um["words"], cm["words"], rules)
+    do = {"Ahead": ("Keep it.", "Length isn't your problem."),
+          "On par": ("Fine.", "Both pages are a similar length."),
+          "Behind": ("Do:", f"add about {_fmt_int(cm['words'] - um['words'])} words of useful detail, the kind "
+                            "of thing the page that ranks covers and yours doesn't.")}[st]
+    out.append({"key": "length", "title": "Length", "status": st,
+                "user": {"value": _fmt_int(um["words"]), "caption": "words, you"},
+                "competitor": {"value": _fmt_int(cm["words"]), "caption": "words, competitor"},
+                "do": {"lead": do[0], "text": do[1]}})
+
+    ut, ct = u["bank"]["top_share"], c["bank"]["top_share"]
+    pts = wb["repetition_points"]
+    st = "Behind" if ut - ct >= pts else "Ahead" if ct - ut >= pts else "On par"
+    if st == "Behind":
+        mine = [w["word"] for w in u["overused"]["words"][:2]] or [w["word"] for w in u["bank"]["top_words"][:2]]
+        theirs = [w["word"] for w in c["overused"]["words"][:3]]
+        text = (f"swap some {_quote_list(mine)} mentions for " if mine else "use your most repeated words less, and use ") + \
+            (f"words the page that ranks uses, such as {_quote_list(theirs)}." if theirs else
+             "words that describe details, uses and who it's for.")
+        do = ("Do:", text)
+    else:
+        do = {"Ahead": ("Good.", "Your page repeats itself less than the competitor."),
+              "On par": ("Fine.", "Both pages lean on their top words about as much.")}[st]
+    out.append({"key": "repetition", "title": "Repetition", "status": st,
+                "user": {"value": f"{ut}%", "caption": f"of your page is {wb['top_words']} words"},
+                "competitor": {"value": f"{ct}%", "caption": "competitor"},
+                "do": {"lead": do[0], "text": do[1]}})
+
+    up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
+    st = natural_status(u, c, rules)
+    if st == "Behind":
+        do = ("Do:", "write connected sentences about what you sell, instead of lists of names and labels.")
+    elif st == "Ahead":
+        do = ("Good.", "Yours reads more naturally.")
+    elif u["labels"]["r2"]["zone"] == "natural" and c["labels"]["r2"]["zone"] == "natural":
+        do = ("Fine.", "Both read like normal writing.")
+    else:
+        do = ("Close.", "Both pages read about the same.")
+    out.append({"key": "natural", "title": "Reads naturally", "status": st,
+                "user": {"value": "-" if up is None else f"{up}%", "caption": "you"},
+                "competitor": {"value": "-" if cp is None else f"{cp}%", "caption": "competitor"},
+                "do": {"lead": do[0], "text": do[1]}})
+
+    blocks = rules["blocks"]
+    name = _block_label([blocks[k]["label"] for k in blocks])
+    ub = sum(1 for v in um["blocks"].values() if v)
+    cb = sum(1 for v in cm["blocks"].values() if v)
+    st = "Behind" if ub < cb else "Ahead" if ub > cb else "On par"
+    missing = [blocks[k]["add_text"] for k in blocks if cm["blocks"].get(k) and not um["blocks"].get(k)]
+    if st == "Behind":
+        do = ("Do:", "add " + " and ".join(missing) + ".")
+    elif st == "Ahead":
+        do = ("Good.", "Your page answers more common questions.")
+    elif ub == 0:
+        do = ("Easy win:", "neither page has one, so adding " + " or ".join(blocks[k]["add_text"] for k in blocks) +
+              " could set yours apart.")
+    else:
+        do = ("Fine.", "Both pages cover the same questions.")
+    out.append({"key": "questions", "title": "Answers questions", "status": st,
+                "user": {"value": str(ub), "caption": name},
+                "competitor": {"value": str(cb), "caption": "competitor"},
+                "do": {"lead": do[0], "text": do[1]}})
+    return out
+
+
+def headline(u: dict, c: dict, cards: list[dict], rules: dict) -> list[dict]:
+    """The verdict as one plain sentence, in parts so the screen can highlight the main problem:
+    [{"text": ..., "em": bool}]."""
+    st = {k["key"]: k["status"] for k in cards}
+    um, cm = u["metrics"], c["metrics"]
+    clauses: list[tuple[str, str]] = []  # (highlighted part, rest)
+    if st["length"] == "Behind":
+        clauses.append(("has less to say", f" ({_fmt_int(um['words'])} words against {_fmt_int(cm['words'])})"))
+    if st["repetition"] == "Behind":
+        clauses.append(("repeats the same few words", " more than the page that ranks"))
+    if st["natural"] == "Behind":
+        up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
+        clauses.append(("reads less naturally", f" ({up}% against {cp}%)"))
+    if st["questions"] == "Behind":
+        blocks = rules["blocks"]
+        miss = [blocks[k]["label"] for k in blocks if cm["blocks"].get(k) and not um["blocks"].get(k)]
+        clauses.append((f"has no {_block_label(miss)}", ", which the competitor has"))
+    if not clauses:
+        return [{"text": "Your page is level with or ahead of the page that ranks on every check below, so "
+                         "the gap is likely elsewhere, such as links, site strength or the searches it covers.",
+                 "em": False}]
+    if st["length"] == "Ahead":
+        lead = "Your page has plenty of words, but it "
+    elif st["length"] == "On par":
+        lead = "Your page is about as long as the page that ranks, but it "
+    else:
+        lead = "Your page "
+    parts = [{"text": lead, "em": False}]
+    for i, (em, rest) in enumerate(clauses):
+        if i:
+            parts.append({"text": ", and it " if i == len(clauses) - 1 else ", it ", "em": False})
+        parts.append({"text": em, "em": i == 0})
+        parts.append({"text": rest, "em": False})
+    parts.append({"text": ".", "em": False})
+    return parts
+
 
 def metric_rows(u: dict, c: dict, keyword: str, rules: dict) -> list[dict]:
     um, cm = u["metrics"], c["metrics"]
 
     def gap(a: float, b: float) -> str:
-        return "Gap" if b > 0 and a < 0.6 * b else "OK"
+        return compare(a, b, rules)
 
     d = rules["density"]
     dens = um["keyword_density"]
-    dens_status = "High" if dens > d["ideal_high"] else "Low" if dens < d["ideal_low"] else "OK"
+    dens_status = "Too often" if dens > d["ideal_high"] else "Too rare" if dens < d["ideal_low"] else "Good"
     missing = [n for n, k in (("title", "in_title"), ("H1", "in_h1"), ("meta", "in_meta")) if um[k] is False]
+    ub, cb = sum(1 for v in um["blocks"].values() if v), sum(1 for v in cm["blocks"].values() if v)
     blocks_gap = any(cm["blocks"][k] and not um["blocks"][k] for k in um["blocks"])
+    uz, cz = u["labels"]["alpha"]["zone"], c["labels"]["alpha"]["zone"]
+    variety = "Good" if uz == "natural" else "Behind" if cz == "natural" else "On par"
+    nat = natural_status(u, c, rules)
     labels = {k: v["label"] for k, v in rules["blocks"].items()}
 
     def blocks(m: dict) -> str:
@@ -94,17 +249,17 @@ def metric_rows(u: dict, c: dict, keyword: str, rules: dict) -> list[dict]:
 
     up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
     return [
-        {"key": "words", "label": "Words", "user": um["words"], "competitor": cm["words"],
+        {"key": "words", "label": "Words on the page", "user": um["words"], "competitor": cm["words"],
          "meaning": "Main copy after menus, header and footer are removed", "status": gap(um["words"], cm["words"])},
         {"key": "unique", "label": "Unique words", "user": um["unique_words"], "competitor": cm["unique_words"],
          "meaning": "Breadth of vocabulary on the page", "status": gap(um["unique_words"], cm["unique_words"])},
         {"key": "variety", "label": "Word variety", "user": u["labels"]["alpha_short"], "competitor": c["labels"]["alpha_short"],
          "meaning": "Whether a few words dominate the page",
-         "status": "OK" if u["labels"]["alpha"]["zone"] == "natural" else "Off"},
+         "status": variety},
         {"key": "natural", "label": "Natural writing score", "user": f"{up}%" if up is not None else "-",
          "competitor": f"{cp}%" if cp is not None else "-", "meaning": "How closely the text matches everyday writing",
-         "status": "Low" if u["labels"]["r2"]["zone"] == "unusual" else "OK"},
-        {"key": "density", "label": f'"{keyword}" density', "user": f"{dens:.1f}%",
+         "status": nat},
+        {"key": "density", "label": f'"{keyword}" share of words', "user": f"{dens:.1f}%",
          "competitor": f"{cm['keyword_density']:.1f}%",
          "meaning": f"Over {d['ideal_high']:g}% reads as repetition", "status": dens_status},
         {"key": "long", "label": "Long phrases tied to the keyword", "user": u["phrases"]["long_phrases"],
@@ -119,9 +274,9 @@ def metric_rows(u: dict, c: dict, keyword: str, rules: dict) -> list[dict]:
         {"key": "basics", "label": "Keyword in title / H1 / meta",
          "user": f"{_yn(um['in_title'])} / {_yn(um['in_h1'])} / {_yn(um['in_meta'])}",
          "competitor": f"{_yn(cm['in_title'])} / {_yn(cm['in_h1'])} / {_yn(cm['in_meta'])}",
-         "meaning": "Basic on-page signals", "status": ("Fix " + ", ".join(missing)) if missing else "OK"},
+         "meaning": "Basic on-page signals", "status": ("Add to " + ", ".join(missing)) if missing else "Good"},
         {"key": "blocks", "label": "FAQ and size guide blocks", "user": blocks(um), "competitor": blocks(cm),
-         "meaning": "Answers common buying questions on the page", "status": "Gap" if blocks_gap else "OK"},
+         "meaning": "Answers common buying questions on the page", "status": "Behind" if blocks_gap else "Ahead" if ub > cb else "On par"},
     ]
 
 
@@ -172,6 +327,7 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
     su = score_page({"zipf": u["zipf"], "metrics": u["metrics"]}, {"zipf": c["zipf"], "metrics": c["metrics"]}, rules)
     sc = score_page({"zipf": c["zipf"], "metrics": c["metrics"]}, {"zipf": u["zipf"], "metrics": u["metrics"]}, rules)
     kw = inputs["keyword"]
+    cards = checks(u, c, rules)
     big, small = _ratio_text(u["metrics"]["words"], c["metrics"]["words"])
     stats = [
         {"value": big, "label": small},
@@ -194,12 +350,15 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
                         f"{names.get(mc, mc)}), so word counts and phrases may not line up exactly. Check "
                         "\"View the text the app read\" at the bottom of the report.")
     return {
-        "version": 1,
+        "version": 2,
         "created_at": created_at,
         "inputs": inputs,
         "pages": {"user": u, "competitor": c},
         "scores": {"user": su, "competitor": sc},
         "verdict": verdict(u, c, su, sc, kw, rules),
+        "headline": headline(u, c, cards, rules),
+        "checks": cards,
+        "score_words": {"user": score_word(su["score"], rules), "competitor": score_word(sc["score"], rules)},
         "stats": stats,
         "metrics_table": metric_rows(u, c, kw, rules),
         "phrases_reading": phrases_reading(u, c, pages["user"].text, kw),
@@ -207,7 +366,8 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
         "warnings": warnings,
         "keyword_data": {"available": False, "note": "Keyword gaps, phrase-length mix and actions arrive in Phase 2."},
         "thresholds": {"alpha": rules["labels"]["alpha"], "r2": rules["labels"]["r2"], "density": rules["density"],
-                       "overused": rules["overused"], "zipf": rules["zipf"]},
+                       "overused": rules["overused"], "zipf": rules["zipf"],
+                       "word_bank": rules["word_bank"]},
         "sentences": {"alpha": pl.ALPHA_SENTENCE, "r2": pl.R2_SENTENCE},
         "sources": ["Page fetch"] + (["DataForSEO page fetch"] if "dataforseo" in
                                      {pages["user"].fetch_method, pages["competitor"].fetch_method} else []),

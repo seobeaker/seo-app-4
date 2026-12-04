@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Check, Doc, Download, Info, Refresh } from "../components/Icons";
-import { Gauge, Placeholder, PhraseBars, ROLE_NAME, ScoreTile, VocabChart } from "../components/ReportParts";
+import { CheckCards, Gauge, Placeholder, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
 
@@ -120,6 +120,7 @@ function FixPage({ run, role, health, creds, onDone }: {
 function ReportView({ run, report, onChange }: { run: Run; report: Report; onChange: (r: Run) => void }) {
   const u = report.pages.user, c = report.pages.competitor;
   const [maths, setMaths] = useState(false);
+  const [bankMaths, setBankMaths] = useState(false);
   const th = report.thresholds;
   const maxPhrase = Math.max(1, ...u.phrases.top.map((p) => p.count), ...c.phrases.top.map((p) => p.count));
   return (
@@ -130,21 +131,26 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         <div className="alert info"><Info /><div>{report.warnings.map((w) => <div key={w}>{w}</div>)}</div></div>
       )}
 
-      {/* Verdict */}
-      <section className="verdict">
-        <div className="tiles">
-          <ScoreTile role="user" score={report.scores.user} />
-          <ScoreTile role="competitor" score={report.scores.competitor} />
-        </div>
-        <div className="card pad">
-          <p className="eyebrow">Verdict</p>
-          <p className="vtext">{report.verdict.join(" ")}</p>
-          <div className="hstats">
-            {report.stats.map((s) => <div key={s.label}><span className="v">{s.value}</span><span className="s">{s.label}</span></div>)}
+      {/* Verdict: one plain sentence, four check cards, two scores with a word each */}
+      <section className="card pad">
+        <p className="eyebrow">Verdict</p>
+        <div className="verdict2">
+          <div>
+            <p className="say">{report.headline
+              ? report.headline.map((p, i) => p.em ? <em key={i}>{p.text}</em> : <span key={i}>{p.text}</span>)
+              : report.verdict.join(" ")}</p>
+            {report.checks ? <CheckCards cards={report.checks} /> : (
+              <div className="hstats">
+                {report.stats.map((s) => <div key={s.label}><span className="v">{s.value}</span><span className="s">{s.label}</span></div>)}
+              </div>
+            )}
           </div>
-          {report.scores.user.partial && <p className="small">Content-only score: it measures depth and writing, not why a page ranks. Rankings also depend on links,
-            site authority and how many searched phrases a page covers, so a page that ranks lower can still score higher here. The 25 points for
-            keyword coverage are added in Phase 2; until then the score is worked out from the other 75.</p>}
+          <div className="sboxes">
+            <ScoreBox role="user" score={report.scores.user} word={report.score_words?.user} />
+            <ScoreBox role="competitor" score={report.scores.competitor} word={report.score_words?.competitor} />
+            <p className="small span2">This score checks the writing only. Rankings also depend on links and site strength, so a lower
+              score doesn't always mean a lower ranking.{report.scores.user.partial && " Points for the searches each page ranks for are added in Phase 2."}</p>
+          </div>
         </div>
       </section>
 
@@ -223,7 +229,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
       <section className="card">
         <div className="tbar"><div><h2>Side-by-side metrics</h2><p className="small">Depth, distribution and on-page basics for both URLs.</p></div></div>
         <div className="tw"><table>
-          <thead><tr><th>Metric</th><th className="num you-h">You</th><th className="num comp-h">Competitor</th><th>What it means</th><th>Status</th></tr></thead>
+          <thead><tr><th>What we checked</th><th className="num you-h">You</th><th className="num comp-h">Competitor</th><th>What it means</th><th>Status</th></tr></thead>
           <tbody>
             {report.metrics_table.map((m) => (
               <tr key={m.key}>
@@ -238,11 +244,22 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         </table></div>
       </section>
 
-      {/* Vocabulary chart */}
+      {/* Word bank (replaces the log-log chart, which moves under Show the maths) */}
       <section className="card pad">
-        <h2>How far each page's vocabulary stretches</h2>
-        <p className="small">Words are lined up from most-used to least-used. A longer, gentler line means the page uses many different words and covers more ground.</p>
-        <VocabChart user={u} comp={c} />
+        <h2>Word bank: how many words each page has to work with</h2>
+        <p className="small">A page that uses lots of different words usually covers more topics. A page whose top few words take up a big share is repeating itself.</p>
+        <WordBank user={u} comp={c} topN={th.word_bank?.top_words ?? 10} nextN={th.word_bank?.next_words ?? 40} />
+        <button className="link" style={{ marginTop: 18 }} onClick={() => setBankMaths(!bankMaths)} aria-expanded={bankMaths}>
+          {bankMaths ? "Hide the maths" : "Show the maths"}
+        </button>
+        {bankMaths && (
+          <div className="maths">
+            <p className="small">For SEO readers: words lined up from most-used to least-used, on log scales (Zipf's law). A longer, gentler line means more
+              different words. Word variety (alpha) is {u.zipf.alpha?.toFixed(2) ?? "–"} for you and {c.zipf.alpha?.toFixed(2) ?? "–"} for the competitor;
+              the fit (R²) is {u.zipf.r2?.toFixed(3) ?? "–"} and {c.zipf.r2?.toFixed(3) ?? "–"}.</p>
+            <VocabChart user={u} comp={c} />
+          </div>
+        )}
       </section>
 
       <Placeholder title="Short vs long phrases each page ranks for">
