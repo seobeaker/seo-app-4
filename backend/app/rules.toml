@@ -91,16 +91,3 @@ headings_full_at = 3           # H2+H3 count that earns the full headings points
 A = 85
 B = 70
 C = 55                         # below C = D
-
-# Page blocks (simple text patterns, matched in headings and text; change for your niche) ---------
-[blocks.faq]
-label = "FAQ"
-add_text = "a short FAQ"
-heading_patterns = ["faq", "frequently asked", "common questions", "questions and answers", "q&a"]
-schema_types = ["FAQPage"]
-
-[blocks.size_guide]
-label = "Size guide"
-add_text = "a size guide"
-heading_patterns = ["size guide", "size chart", "sizing", "fit guide", "measurements"]
-schema_types = []

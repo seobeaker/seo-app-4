@@ -21,11 +21,11 @@ difficulty, actions) and the Excel / CSV export come in Phase 2. Those report se
 
 Report sections in Phase 1, written for readers who aren't SEOs: a **verdict** in one plain sentence with two
 scores (each with a word such as "Needs work" or "Good") and four check cards (Length, Repetition, Reads
-naturally, Answers questions), each marked Ahead / On par / Behind with one thing to do; **Writing health** (two
-gauges plus a **Show the maths** toggle); side-by-side metrics with plain statuses; the **Word bank** (different
-words used, how much of the page its top 10 words take up, the most-repeated words with over-used ones outlined,
-and the Zipf chart under Show the maths); most-used phrases; over-used words; notes; and a method footer that says
-how and when each page was read (with the exact text it read).
+naturally, Word variety), each marked Ahead / On par / Behind with one thing to do (the Word variety card shows the
+number on a small scale: closer to 1 = more natural); side-by-side metrics with plain statuses; the **Word bank**
+(different words used, how much of the page its top 10 words take up, the most-repeated words with every over-used
+word outlined, and one **Show the maths** toggle with the Zipf chart, alpha and R² and the score breakdown);
+most-used phrases; notes; and a method footer that says how and when each page was read (with the exact text it read).
 
 ### When DataForSEO can't read a page
 
@@ -44,7 +44,7 @@ default instead, set `READ_PAGES_VIA=auto` in `.env`.
 | --- | --- |
 | **Word variety** | The Zipf slope (alpha): how fast word counts fall from the most-used word down. Below 0.8 = too scattered / list-like, 0.8 to 1.2 = natural mix, above 1.2 = repeats a few words a lot. |
 | **Natural writing score** | R squared of the Zipf fit, as a percentage. 90%+ reads naturally, 80 to 90% mostly natural, under 80% unusual pattern. |
-| **Over-used words** | Words your page uses at least 2.5x as often (as a share of all words) as the page that ranks. |
+| **Over-used words** | Words your page uses at least 2.5x as often (as a share of all words) as the page that ranks. Shown outlined in the Word bank. |
 | **Most-used phrases** | 2- and 3-word phrases that start and end with a real word ("add to cart", "wedding guest"). |
 | **Long phrases tied to the keyword** | Different 4-word phrases on the page that include a word from the keyword. |
 | **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, on-page basics 10. The 25 points for covering the competitor's ranked phrases arrive in Phase 2, so Phase 1 scores are worked out from 75 and marked "content-only". A content-only score measures depth and writing, not ranking: a page that ranks lower (on links or authority) can still score higher. A title or meta description that couldn't be read is left out of the score, not counted as missing. |
