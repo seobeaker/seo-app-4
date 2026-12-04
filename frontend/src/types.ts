@@ -85,12 +85,17 @@ export interface PageView {
 
 export type CheckStatus = "Ahead" | "On par" | "Behind";
 export interface CheckCard {
-  key: "length" | "repetition" | "natural" | "questions";
+  /** "questions" only on reports saved before the Word variety card replaced it. */
+  key: "length" | "repetition" | "natural" | "variety" | "questions";
   title: string;
   status: CheckStatus;
   user: { value: string; caption: string };
   competitor: { value: string; caption: string };
   do: { lead: string; text: string };
+  /** Word variety card: where each page sits on the 0.4 to 1.6 scale, natural band low to high. */
+  scale?: { user: number | null; competitor: number | null; low: number; high: number; min: number; max: number };
+  /** Short page or product grid: treat the card as rough. */
+  rough?: boolean;
 }
 
 export interface ScorePart { key: string; label: string; weight: number; points: number | null; available: boolean }

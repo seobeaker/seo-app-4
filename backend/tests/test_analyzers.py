@@ -45,14 +45,14 @@ def test_overused_zipf_curve_flags_a_word_far_above_the_curve():
     assert rows == [] or all(r["multiple"] >= 2.5 for r in rows)
 
 
-def test_metrics_and_blocks():
+def test_metrics():
     page, res = analyse(FULL, role="competitor")
     m = res["metrics"].findings
     assert m["in_title"] and m["in_h1"] and m["in_meta"]
-    assert m["blocks"] == {"faq": True, "size_guide": True}
+    assert "blocks" not in m
     assert m["subheadings"] == 5
     thin = analyse(THIN)[1]["metrics"].findings
-    assert thin["in_meta"] is False and thin["blocks"] == {"faq": False, "size_guide": False}
+    assert thin["in_meta"] is False
     assert thin["keyword_density"] > 3
 
 

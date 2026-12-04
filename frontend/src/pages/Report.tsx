@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { Alert, Check, Doc, Download, Info, Refresh } from "../components/Icons";
-import { CheckCards, Gauge, Placeholder, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
+import { Alert, Doc, Download, Info, Refresh } from "../components/Icons";
+import { CheckCards, Placeholder, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
 
@@ -119,7 +119,6 @@ function FixPage({ run, role, health, creds, onDone }: {
 
 function ReportView({ run, report, onChange }: { run: Run; report: Report; onChange: (r: Run) => void }) {
   const u = report.pages.user, c = report.pages.competitor;
-  const [maths, setMaths] = useState(false);
   const [bankMaths, setBankMaths] = useState(false);
   const th = report.thresholds;
   const maxPhrase = Math.max(1, ...u.phrases.top.map((p) => p.count), ...c.phrases.top.map((p) => p.count));
@@ -154,47 +153,38 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         </div>
       </section>
 
-      {/* Writing health */}
+      {/* Metrics table */}
+      <section className="card">
+        <div className="tbar"><div><h2>Side-by-side metrics</h2><p className="small">Depth, distribution and on-page basics for both URLs.</p></div></div>
+        <div className="tw"><table>
+          <thead><tr><th>What we checked</th><th className="num you-h">You</th><th className="num comp-h">Competitor</th><th>What it means</th><th>Status</th></tr></thead>
+          <tbody>
+            {report.metrics_table.map((m) => (
+              <tr key={m.key}>
+                <td className="kw">{m.label}</td>
+                <td className="num">{m.user == null ? "–" : typeof m.user === "number" ? nf(m.user) : m.user}</td>
+                <td className="num">{m.competitor == null ? "–" : typeof m.competitor === "number" ? nf(m.competitor) : m.competitor}</td>
+                <td className="wrap">{m.meaning}</td>
+                <td><span className={`tag st-${statusClass(m.status)}`}>{m.status}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      </section>
+
+      {/* Word bank. Show the maths holds the Zipf chart, alpha and R², and the score breakdown. */}
       <section className="card pad">
-        <div className="sh0"><h2>Writing health, in plain English</h2>
-          <p className="small">Two quick checks on how natural each page's text reads, compared with the page that ranks.</p></div>
-        <div className="grid2 eq" style={{ marginTop: 18 }}>
-          <div className="gcard">
-            <h3>Word variety</h3><p className="small">Does the page keep repeating the same few words?</p>
-            <Gauge min={0.4} max={1.6} fmt={(v) => v.toFixed(2)}
-              zones={[{ from: 0.4, to: th.alpha.low, label: "Too scattered", tone: "warn" },
-                { from: th.alpha.low, to: th.alpha.high, label: "Natural mix", tone: "good" },
-                { from: th.alpha.high, to: 1.6, label: "Repeats a lot", tone: "warn" }]}
-              marks={[{ role: "user", value: u.zipf.alpha }, { role: "competitor", value: c.zipf.alpha }]} />
-            <ul className="plain">
-              {(["user", "competitor"] as Role[]).map((r) => {
-                const p = report.pages[r]; const z = p.labels.alpha.zone;
-                return <li key={r}><b>{r === "user" ? "You" : "Competitor"}: {p.labels.alpha_short.toLowerCase()}.</b> {z ? `It ${report.sentences.alpha[z]}` : "Not enough text to tell."}
-                  {r === "user" && z === "above" && p.overused.words.length > 0 && <> {p.overused.words.slice(0, 3).map((w) => `"${w.word}"`).join(", ")} stand out.</>}</li>;
-              })}
-            </ul>
-          </div>
-          <div className="gcard">
-            <h3>Natural writing score</h3><p className="small">Does the text read like normal human writing?</p>
-            <Gauge min={60} max={100} fmt={(v) => `${Math.round(v)}%`}
-              zones={[{ from: 60, to: th.r2.mostly * 100, label: "Unusual pattern", tone: "bad" },
-                { from: th.r2.mostly * 100, to: th.r2.natural * 100, label: "Mostly natural", tone: "warn" },
-                { from: th.r2.natural * 100, to: 100, label: "Natural", tone: "good" }]}
-              marks={[{ role: "user", value: u.zipf.r2 == null ? null : u.zipf.r2 * 100 }, { role: "competitor", value: c.zipf.r2 == null ? null : c.zipf.r2 * 100 }]} />
-            <ul className="plain">
-              {(["user", "competitor"] as Role[]).map((r) => {
-                const p = report.pages[r]; const z = p.labels.r2.zone;
-                return <li key={r}><b>{r === "user" ? "You" : "Competitor"}: {p.labels.r2_short.toLowerCase()}.</b> {z ? report.sentences.r2[z] : "Not enough text to tell."}</li>;
-              })}
-            </ul>
-          </div>
-        </div>
-        <button className="link" style={{ marginTop: 18 }} onClick={() => setMaths(!maths)} aria-expanded={maths}>
-          {maths ? "Hide the maths" : "Show the maths"}
+        <h2>Word bank: how many words each page has to work with</h2>
+        <p className="small">A page that uses lots of different words usually covers more topics. A page whose top few words take up a big share is repeating itself.</p>
+        <WordBank user={u} comp={c} topN={th.word_bank?.top_words ?? 10} nextN={th.word_bank?.next_words ?? 40} />
+        <button className="link" style={{ marginTop: 18 }} onClick={() => setBankMaths(!bankMaths)} aria-expanded={bankMaths}>
+          {bankMaths ? "Hide the maths" : "Show the maths"}
         </button>
-        {maths && (
+        {bankMaths && (
           <div className="maths">
-            <p className="small">For SEO colleagues who want the underlying numbers.</p>
+            <p className="small">For SEO readers: words lined up from most-used to least-used, on log scales (Zipf's law). A longer, gentler line means more
+              different words.</p>
+            <VocabChart user={u} comp={c} />
             <div className="tw"><table>
               <thead><tr><th>Measure</th><th className="num">You</th><th className="num">Competitor</th><th>Typical natural range</th><th>Plain meaning</th></tr></thead>
               <tbody>
@@ -225,43 +215,6 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         )}
       </section>
 
-      {/* Metrics table */}
-      <section className="card">
-        <div className="tbar"><div><h2>Side-by-side metrics</h2><p className="small">Depth, distribution and on-page basics for both URLs.</p></div></div>
-        <div className="tw"><table>
-          <thead><tr><th>What we checked</th><th className="num you-h">You</th><th className="num comp-h">Competitor</th><th>What it means</th><th>Status</th></tr></thead>
-          <tbody>
-            {report.metrics_table.map((m) => (
-              <tr key={m.key}>
-                <td className="kw">{m.label}</td>
-                <td className="num">{m.user == null ? "–" : typeof m.user === "number" ? nf(m.user) : m.user}</td>
-                <td className="num">{m.competitor == null ? "–" : typeof m.competitor === "number" ? nf(m.competitor) : m.competitor}</td>
-                <td className="wrap">{m.meaning}</td>
-                <td><span className={`tag st-${statusClass(m.status)}`}>{m.status}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
-      </section>
-
-      {/* Word bank (replaces the log-log chart, which moves under Show the maths) */}
-      <section className="card pad">
-        <h2>Word bank: how many words each page has to work with</h2>
-        <p className="small">A page that uses lots of different words usually covers more topics. A page whose top few words take up a big share is repeating itself.</p>
-        <WordBank user={u} comp={c} topN={th.word_bank?.top_words ?? 10} nextN={th.word_bank?.next_words ?? 40} />
-        <button className="link" style={{ marginTop: 18 }} onClick={() => setBankMaths(!bankMaths)} aria-expanded={bankMaths}>
-          {bankMaths ? "Hide the maths" : "Show the maths"}
-        </button>
-        {bankMaths && (
-          <div className="maths">
-            <p className="small">For SEO readers: words lined up from most-used to least-used, on log scales (Zipf's law). A longer, gentler line means more
-              different words. Word variety (alpha) is {u.zipf.alpha?.toFixed(2) ?? "–"} for you and {c.zipf.alpha?.toFixed(2) ?? "–"} for the competitor;
-              the fit (R²) is {u.zipf.r2?.toFixed(3) ?? "–"} and {c.zipf.r2?.toFixed(3) ?? "–"}.</p>
-            <VocabChart user={u} comp={c} />
-          </div>
-        )}
-      </section>
-
       <Placeholder title="Short vs long phrases each page ranks for">
         The share of each page's ranked keywords that are short (1 to 2 words), medium (3 words) and long (4+ words) comes from DataForSEO in Phase 2.
       </Placeholder>
@@ -278,26 +231,6 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
           <PhraseBars role="competitor" max={maxPhrase} rows={c.phrases.top} title={<><span className="swatch comp" />Competitor · {nf(c.metrics.words)} words</>} />
         </div>
         <p className="reading"><b>Reading it:</b> {report.phrases_reading}</p>
-      </section>
-
-      {/* Over-used words */}
-      <section className="card pad">
-        <h2>Over-used words on your page</h2>
-        <p className="small">{u.overused.method === "other_page"
-          ? `Words your page uses at least ${th.overused.min_multiple}x as often as the page that ranks (as a share of all words).`
-          : `Words used at least ${th.overused.min_multiple}x more than your page's own word curve expects at their rank.`}</p>
-        {u.overused.words.length === 0 ? <p className="ok-line"><Check /> No word on your page stands out as over-used.</p> : (
-          <div className="tw"><table className="narrow">
-            <thead><tr><th>Word</th><th className="num">Times used</th><th className="num">Expected</th><th className="num">Multiple</th>
-              {u.overused.method === "other_page" && <th className="num">On competitor</th>}</tr></thead>
-            <tbody>{u.overused.words.map((w) => (
-              <tr key={w.word}><td className="kw">{w.word}</td><td className="num">{w.count}</td><td className="num">{w.expected}</td>
-                <td className="num"><span className="tag st-bad">{w.multiple}x expected</span></td>
-                {u.overused.method === "other_page" && <td className="num">{w.other_count}</td>}</tr>
-            ))}</tbody>
-          </table></div>
-        )}
-        <p className="small" style={{ marginTop: 12 }}>{report.overused_line}</p>
       </section>
 
       <Placeholder title="Recommended actions">

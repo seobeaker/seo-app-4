@@ -29,9 +29,30 @@ export function CheckCards({ cards }: { cards: CheckCard[] }) {
             <div className="y"><b>{k.user.value}</b><span>{k.user.caption}</span></div>
             <div className="c"><b>{k.competitor.value}</b><span>{k.competitor.caption}</span></div>
           </div>
+          {k.scale && <VarietyScale scale={k.scale} />}
           <p className="do"><b>{k.do.lead}</b> {k.do.text}</p>
+          {k.rough && <p className="small rough">Short pages and product grids often score low here, so treat this as rough.</p>}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Small scale for the Word variety card: natural band, a tick at 1 (the target) and a dot for each page. */
+function VarietyScale({ scale }: { scale: NonNullable<CheckCard["scale"]> }) {
+  const pos = (v: number) => `${100 * (gaugePos(v, scale.min, scale.max) ?? 0)}%`;
+  const width = `${100 * ((scale.high - scale.low) / (scale.max - scale.min))}%`;
+  return (
+    <div className="vscale">
+      <div className="vtrack" role="img"
+        aria-label={`Natural range ${scale.low} to ${scale.high}. You ${scale.user?.toFixed(2) ?? "not enough text"}, competitor ${scale.competitor?.toFixed(2) ?? "not enough text"}.`}>
+        <span className="band" style={{ left: pos(scale.low), width }} />
+        <span className="one" style={{ left: pos(1) }} />
+        {scale.competitor != null && <span className="dot comp" style={{ left: pos(scale.competitor) }} />}
+        {scale.user != null && <span className="dot you" style={{ left: pos(scale.user) }} />}
+      </div>
+      <div className="vticks"><span>Too scattered</span><span style={{ left: pos(1) }} className="mid">1</span><span>Repeats a lot</span></div>
+      <p className="vguide">Closer to 1 = more natural writing. Below {scale.low} reads like a list, above {scale.high} repeats a few words a lot.</p>
     </div>
   );
 }
@@ -49,8 +70,11 @@ function Strip({ role, bank }: { role: Role; bank: NonNullable<PageView["bank"]>
   );
 }
 
-function Chips({ page, hot }: { page: PageView; hot: Map<string, number> }) {
-  const words = page.bank?.top_words ?? [];
+function Chips({ page, hot, extra = [] }: { page: PageView; hot: Map<string, number>; extra?: { word: string; count: number }[] }) {
+  // Top words, plus any over-used word that isn't among them, so none is left out.
+  const top = page.bank?.top_words ?? [];
+  const seen = new Set(top.map((w) => w.word));
+  const words = [...top, ...extra.filter((w) => !seen.has(w.word))];
   const max = Math.max(1, ...words.map((w) => w.count));
   return (
     <div className="wchips">
@@ -68,7 +92,7 @@ export function WordBank({ user, comp, topN, nextN }: { user: PageView; comp: Pa
   const uu = user.metrics.unique_words, cu = comp.metrics.unique_words;
   const max = Math.max(1, uu, cu), diff = uu - cu;
   const hot = new Map(user.overused.method === "other_page" ? user.overused.words.map((w) => [w.word, w.multiple]) : []);
-  const anyHot = (user.bank?.top_words ?? []).some((w) => hot.has(w.word));
+  const anyHot = hot.size > 0;
   const theirs = comp.overused.method === "other_page" ? comp.overused.words.slice(0, 3).map((w) => `"${w.word}"`) : [];
   return (
     <>
@@ -102,7 +126,7 @@ export function WordBank({ user, comp, topN, nextN }: { user: PageView; comp: Pa
         <div className="grid2 eq" style={{ marginTop: 20 }}>
           <div>
             <h3 className="hrow"><span className="swatch you" />Words your page repeats most</h3>
-            <Chips page={user} hot={hot} />
+            <Chips page={user} hot={hot} extra={user.overused.method === "other_page" ? user.overused.words : []} />
             <p className="small">{anyHot ? "Outlined words are used far more than on the competitor (3x = three times as often, as a share of all words)."
               : "None of these is used far more than on the competitor."} Common words like "the" and "and" are left out.</p>
           </div>
@@ -114,41 +138,6 @@ export function WordBank({ user, comp, topN, nextN }: { user: PageView; comp: Pa
         </div>
       )}
     </>
-  );
-}
-
-type Zone = { from: number; to: number; label: string; tone: "good" | "warn" | "bad" };
-
-/** A horizontal three-zone gauge with a marker for each page. */
-export function Gauge({ min, max, zones, marks, fmt }: {
-  min: number; max: number; zones: Zone[];
-  marks: { role: Role; value: number | null }[]; fmt: (v: number) => string;
-}) {
-  const W = 600, X0 = 8, X1 = W - 8, BAR_Y = 34, BAR_H = 16;
-  const x = (v: number) => X0 + (gaugePos(v, min, max) ?? 0) * (X1 - X0);
-  return (
-    <svg className="gauge" viewBox={`0 0 ${W} 104`} role="img"
-      aria-label={marks.map((m) => `${ROLE_NAME[m.role]}: ${m.value == null ? "not enough text" : fmt(m.value)}`).join(". ")}>
-      {zones.map((z, i) => (
-        <g key={z.label}>
-          <rect x={x(z.from)} y={BAR_Y} width={Math.max(0, x(z.to) - x(z.from))} height={BAR_H}
-            className={`zone ${z.tone}`} rx={i === 0 || i === zones.length - 1 ? 8 : 0} />
-          <text x={(x(z.from) + x(z.to)) / 2} y={BAR_Y + BAR_H + 22} textAnchor="middle" className="zl">{z.label}</text>
-        </g>
-      ))}
-      {marks.map((m) => {
-        if (m.value == null) return null;
-        const mx = x(m.value), up = m.role === "user";
-        return (
-          <g key={m.role} className={`mark ${m.role}`}>
-            <line x1={mx} x2={mx} y1={BAR_Y - 6} y2={BAR_Y + BAR_H + 6} />
-            <circle cx={mx} cy={up ? BAR_Y - 10 : BAR_Y + BAR_H + 10} r={5} />
-            {up && <text x={Math.min(Math.max(mx, 40), W - 40)} y={BAR_Y - 20} textAnchor="middle">{`You · ${fmt(m.value)}`}</text>}
-            {!up && <text x={Math.min(Math.max(mx, 60), W - 60)} y={100} textAnchor="middle">{`Competitor · ${fmt(m.value)}`}</text>}
-          </g>
-        );
-      })}
-    </svg>
   );
 }
 

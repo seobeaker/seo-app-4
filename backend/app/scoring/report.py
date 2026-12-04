@@ -109,16 +109,16 @@ def _quote_list(ws: list[str]) -> str:
     return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " and " + q[-1]
 
 
-def _block_label(labels: list[str]) -> str:
-    """["FAQ", "Size guide"] -> "FAQ or size guide" """
-    out = [x if x.isupper() else x.lower() for x in labels]
-    if out and not out[0].isupper():
-        out[0] = out[0][0].upper() + out[0][1:]
-    return " or ".join(out)
+def variety_status(uz: str | None, cz: str | None) -> str:
+    if uz == "natural" and cz not in ("natural", None):
+        return "Ahead"
+    if uz not in ("natural", None) and cz == "natural":
+        return "Behind"
+    return "On par"
 
 
 def checks(u: dict, c: dict, rules: dict) -> list[dict]:
-    """The four plain check cards on the verdict: Length, Repetition, Reads naturally, Answers questions.
+    """The four plain check cards on the verdict: Length, Repetition, Reads naturally, Word variety.
     Each has a status (ahead / par / behind), both numbers and one thing to do."""
     wb = rules["word_bank"]
     um, cm = u["metrics"], c["metrics"]
@@ -167,25 +167,24 @@ def checks(u: dict, c: dict, rules: dict) -> list[dict]:
                 "competitor": {"value": "-" if cp is None else f"{cp}%", "caption": "competitor"},
                 "do": {"lead": do[0], "text": do[1]}})
 
-    blocks = rules["blocks"]
-    name = _block_label([blocks[k]["label"] for k in blocks])
-    ub = sum(1 for v in um["blocks"].values() if v)
-    cb = sum(1 for v in cm["blocks"].values() if v)
-    st = "Behind" if ub < cb else "Ahead" if ub > cb else "On par"
-    missing = [blocks[k]["add_text"] for k in blocks if cm["blocks"].get(k) and not um["blocks"].get(k)]
-    if st == "Behind":
-        do = ("Do:", "add " + " and ".join(missing) + ".")
-    elif st == "Ahead":
-        do = ("Good.", "Your page answers more common questions.")
-    elif ub == 0:
-        do = ("Easy win:", "neither page has one, so adding " + " or ".join(blocks[k]["add_text"] for k in blocks) +
-              " could set yours apart.")
+    ua, ca = u["zipf"]["alpha"], c["zipf"]["alpha"]
+    uz, cz = u["labels"]["alpha"]["zone"], c["labels"]["alpha"]["zone"]
+    st = variety_status(uz, cz)
+    if uz == "below":
+        do = ("Do:", "add a few connected paragraphs, so the page isn't just a list of product names.")
+    elif uz == "above":
+        do = ("Do:", "use your most repeated words less (see Repetition).")
+    elif uz == "natural":
+        do = ("Good.", "Your page has a natural mix of words.") if st == "Ahead" else ("Fine.", "Both pages have a natural mix of words.")
     else:
-        do = ("Fine.", "Both pages cover the same questions.")
-    out.append({"key": "questions", "title": "Answers questions", "status": st,
-                "user": {"value": str(ub), "caption": name},
-                "competitor": {"value": str(cb), "caption": "competitor"},
-                "do": {"lead": do[0], "text": do[1]}})
+        do = ("Note:", "there isn't enough text on your page to tell.")
+    lim = rules["labels"]["alpha"]
+    out.append({"key": "variety", "title": "Word variety", "status": st,
+                "user": {"value": "-" if ua is None else f"{ua:.2f}", "caption": f"you · {u['labels']['alpha_short']}"},
+                "competitor": {"value": "-" if ca is None else f"{ca:.2f}", "caption": f"competitor · {c['labels']['alpha_short']}"},
+                "do": {"lead": do[0], "text": do[1]},
+                "scale": {"user": ua, "competitor": ca, "low": lim["low"], "high": lim["high"], "min": 0.4, "max": 1.6},
+                "rough": bool(u["zipf"]["low_sample"] or c["zipf"]["low_sample"] or uz == "below")})
     return out
 
 
@@ -202,10 +201,11 @@ def headline(u: dict, c: dict, cards: list[dict], rules: dict) -> list[dict]:
     if st["natural"] == "Behind":
         up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
         clauses.append(("reads less naturally", f" ({up}% against {cp}%)"))
-    if st["questions"] == "Behind":
-        blocks = rules["blocks"]
-        miss = [blocks[k]["label"] for k in blocks if cm["blocks"].get(k) and not um["blocks"].get(k)]
-        clauses.append((f"has no {_block_label(miss)}", ", which the competitor has"))
+    if st["variety"] == "Behind":
+        if u["labels"]["alpha"]["zone"] == "below":
+            clauses.append(("reads like a scattered list", " rather than connected writing"))
+        elif st["repetition"] != "Behind":
+            clauses.append(("leans on a few words a lot", ""))
     if not clauses:
         return [{"text": "Your page is level with or ahead of the page that ranks on every check below, so "
                          "the gap is likely elsewhere, such as links, site strength or the searches it covers.",
@@ -236,17 +236,9 @@ def metric_rows(u: dict, c: dict, keyword: str, rules: dict) -> list[dict]:
     dens = um["keyword_density"]
     dens_status = "Too often" if dens > d["ideal_high"] else "Too rare" if dens < d["ideal_low"] else "Good"
     missing = [n for n, k in (("title", "in_title"), ("H1", "in_h1"), ("meta", "in_meta")) if um[k] is False]
-    ub, cb = sum(1 for v in um["blocks"].values() if v), sum(1 for v in cm["blocks"].values() if v)
-    blocks_gap = any(cm["blocks"][k] and not um["blocks"][k] for k in um["blocks"])
     uz, cz = u["labels"]["alpha"]["zone"], c["labels"]["alpha"]["zone"]
-    variety = "Good" if uz == "natural" else "Behind" if cz == "natural" else "On par"
+    variety = "Good" if uz == "natural" and cz == "natural" else variety_status(uz, cz)
     nat = natural_status(u, c, rules)
-    labels = {k: v["label"] for k, v in rules["blocks"].items()}
-
-    def blocks(m: dict) -> str:
-        have = [labels[k] for k, v in m["blocks"].items() if v]
-        return " + ".join(have) if have else "None"
-
     up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
     return [
         {"key": "words", "label": "Words on the page", "user": um["words"], "competitor": cm["words"],
@@ -275,8 +267,6 @@ def metric_rows(u: dict, c: dict, keyword: str, rules: dict) -> list[dict]:
          "user": f"{_yn(um['in_title'])} / {_yn(um['in_h1'])} / {_yn(um['in_meta'])}",
          "competitor": f"{_yn(cm['in_title'])} / {_yn(cm['in_h1'])} / {_yn(cm['in_meta'])}",
          "meaning": "Basic on-page signals", "status": ("Add to " + ", ".join(missing)) if missing else "Good"},
-        {"key": "blocks", "label": "FAQ and size guide blocks", "user": blocks(um), "competitor": blocks(cm),
-         "meaning": "Answers common buying questions on the page", "status": "Behind" if blocks_gap else "Ahead" if ub > cb else "On par"},
     ]
 
 

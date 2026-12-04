@@ -238,17 +238,6 @@ td.empty { text-align: center; padding: 32px; color: var(--fg-3); }
 .hstats .v { font-size: 24px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .hstats .s { font-size: 13px; color: var(--fg-2); }
 .grid2.eq { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.gcard { background: var(--surface-2); border-radius: 14px; padding: 20px 22px; }
-.gauge { width: 100%; height: auto; display: block; margin-top: 8px; overflow: visible; }
-.gauge .zone.good { fill: var(--good-soft); } .gauge .zone.warn { fill: var(--warn-soft); } .gauge .zone.bad { fill: var(--bad-soft); }
-.gauge .zl { font-size: 13px; fill: var(--fg-2); }
-.gauge .mark line { stroke-width: 3; } .gauge .mark text { font-size: 13px; font-weight: 600; }
-.gauge .mark.user line, .gauge .mark.user circle { stroke: var(--orange); fill: var(--orange); }
-.gauge .mark.user text { fill: var(--orange-ink); }
-.gauge .mark.competitor line, .gauge .mark.competitor circle { stroke: var(--blue); fill: var(--blue); }
-.gauge .mark.competitor text { fill: var(--blue); }
-ul.plain { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--fg-2); }
-ul.plain b { color: var(--fg); font-weight: 600; }
 .maths { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .maths table { margin-top: 8px; } tr.tot td { font-weight: 600; background: var(--surface-2); }
 th.you-h { color: var(--orange-ink); } th.comp-h { color: var(--blue); }
@@ -345,6 +334,16 @@ td.acts .link { display: inline-flex; gap: 4px; align-items: center; }
 .wchip small { color: var(--fg-3); font-weight: 400; margin-left: 5px; font-size: 12px; }
 .wchip.hot { background: var(--orange-soft); outline: 2px solid var(--orange); outline-offset: -2px; }
 .wchip.hot small { color: var(--orange-ink); font-weight: 600; }
+.vscale { margin-top: 2px; }
+.vtrack { position: relative; height: 10px; border-radius: 999px; background: var(--surface-2); margin: 8px 6px 0; }
+.vtrack .band { position: absolute; top: 0; bottom: 0; background: var(--good-soft); border-left: 1px solid var(--good); border-right: 1px solid var(--good); }
+.vtrack .one { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--good); }
+.vtrack .dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid var(--surface); }
+.vtrack .dot.you { background: var(--orange); } .vtrack .dot.comp { background: var(--blue); }
+.vticks { position: relative; display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-3); margin-top: 6px; height: 16px; }
+.vticks .mid { position: absolute; transform: translateX(-50%); color: var(--good); font-weight: 600; }
+.vguide { font-size: 12.5px; color: var(--fg-2); margin: 6px 0 0; }
+.chk .rough { margin: 0; font-size: 12px; }
 @media (max-width: 1100px) { .verdict2 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 820px) { .bank { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .wrow { grid-template-columns: 84px minmax(0, 1fr) auto; } .sbox .v { font-size: 38px; } }
