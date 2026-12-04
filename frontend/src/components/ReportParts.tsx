@@ -1,16 +1,119 @@
 import type { ReactNode } from "react";
-import { gaugePos, logTicks, nf } from "../lib/format";
-import type { PageView, PhraseRow, Role, Score } from "../types";
+import { bankTakeaway, GRADE_WORD, gaugePos, logTicks, nf } from "../lib/format";
+import type { CheckCard, PageView, PhraseRow, Role, Score } from "../types";
 
 export const ROLE_NAME: Record<Role, string> = { user: "Your page", competitor: "Competitor" };
 
-export function ScoreTile({ role, score }: { role: Role; score: Score }) {
+/** Score box on the verdict: number, a plain word ("Needs work", "Good") and a meter. */
+export function ScoreBox({ role, score, word }: { role: Role; score: Score; word?: string }) {
   return (
-    <div className={`card score ${role}`}>
+    <div className={`sbox ${role}`}>
       <span className="k"><span className={`swatch ${role === "user" ? "you" : "comp"}`} />{ROLE_NAME[role]}</span>
       <span className="v">{score.score}</span>
-      <span className="s">out of 100 · Grade {score.grade}{score.partial ? " · content-only" : ""}</span>
+      <span className="w">{word ?? GRADE_WORD[score.grade] ?? `Grade ${score.grade}`}</span>
+      <div className="meter" role="img" aria-label={`${score.score} out of 100`}><i style={{ width: `${Math.max(0, Math.min(100, score.score))}%` }} /></div>
+      <span className="s">out of 100 · Grade {score.grade}</span>
     </div>
+  );
+}
+
+const PILL: Record<string, string> = { Ahead: "ok", "On par": "warn", Behind: "bad" };
+
+export function CheckCards({ cards }: { cards: CheckCard[] }) {
+  return (
+    <div className="checks">
+      {cards.map((k) => (
+        <div className="chk" key={k.key}>
+          <div className="chktop"><h3>{k.title}</h3><span className={`tag st-${PILL[k.status] ?? "muted"}`}>{k.status}</span></div>
+          <div className="fig2">
+            <div className="y"><b>{k.user.value}</b><span>{k.user.caption}</span></div>
+            <div className="c"><b>{k.competitor.value}</b><span>{k.competitor.caption}</span></div>
+          </div>
+          <p className="do"><b>{k.do.lead}</b> {k.do.text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Strip({ role, bank }: { role: Role; bank: NonNullable<PageView["bank"]> }) {
+  const parts = [bank.top_share, bank.next_share, bank.rest_share];
+  return (
+    <div className="wrow">
+      <span className="nm"><span className={`swatch ${role === "user" ? "you" : "comp"}`} />{ROLE_NAME[role]}</span>
+      <div className={`strip ${role}`} role="img" aria-label={`Top words ${parts[0]}%, next words ${parts[1]}%, every other word ${parts[2]}%`}>
+        {parts.map((p, i) => <span key={i} className={`s${i}`} style={{ width: `${p}%` }}>{p >= 8 ? `${p}%` : ""}</span>)}
+      </div>
+      <span />
+    </div>
+  );
+}
+
+function Chips({ page, hot }: { page: PageView; hot: Map<string, number> }) {
+  const words = page.bank?.top_words ?? [];
+  const max = Math.max(1, ...words.map((w) => w.count));
+  return (
+    <div className="wchips">
+      {words.map((w) => {
+        const m = hot.get(w.word);
+        return <span key={w.word} className={`wchip${m ? " hot" : ""}`} style={{ fontSize: `${14 + Math.round((8 * w.count) / max)}px` }}>
+          {w.word}<small>{w.count}{m ? ` · ${m}x` : ""}</small></span>;
+      })}
+    </div>
+  );
+}
+
+/** "Word bank": replaces the log-log chart for everyday readers. The chart itself moves under Show the maths. */
+export function WordBank({ user, comp, topN, nextN }: { user: PageView; comp: PageView; topN: number; nextN: number }) {
+  const uu = user.metrics.unique_words, cu = comp.metrics.unique_words;
+  const max = Math.max(1, uu, cu), diff = uu - cu;
+  const hot = new Map(user.overused.method === "other_page" ? user.overused.words.map((w) => [w.word, w.multiple]) : []);
+  const anyHot = (user.bank?.top_words ?? []).some((w) => hot.has(w.word));
+  const theirs = comp.overused.method === "other_page" ? comp.overused.words.slice(0, 3).map((w) => `"${w.word}"`) : [];
+  return (
+    <>
+      <div className="bank">
+        <div>
+          <h3>Different words used</h3>
+          {(["user", "competitor"] as Role[]).map((r) => {
+            const n = r === "user" ? uu : cu;
+            return <div className="wrow" key={r}>
+              <span className="nm"><span className={`swatch ${r === "user" ? "you" : "comp"}`} />{ROLE_NAME[r]}</span>
+              <div className="track"><i className={r === "user" ? "fill-you" : "fill-comp"} style={{ width: `${(100 * n) / max}%` }} /></div>
+              <span className="n">{nf(n)}</span>
+            </div>;
+          })}
+          <p className="small">{diff === 0 ? "Both pages use the same number of different words."
+            : `${diff > 0 ? "Your page" : "The competitor"} uses ${nf(Math.abs(diff))} more different words.`}</p>
+        </div>
+        <div>
+          <h3>How much of the page its top words take up</h3>
+          {user.bank && comp.bank ? <>
+            <Strip role="user" bank={user.bank} />
+            <Strip role="competitor" bank={comp.bank} />
+            <div className="slegend"><span>Darkest = top {topN} words</span><span>Middle = next {nextN} words</span><span>Lightest = every other word</span></div>
+          </> : <p className="small">Run this audit again to see this part. It was saved before the Word bank was added.</p>}
+        </div>
+      </div>
+      {user.bank && comp.bank && (
+        <p className="take"><b>In short:</b> {bankTakeaway({ unique: uu, top: user.bank.top_share }, { unique: cu, top: comp.bank.top_share }, topN)}</p>
+      )}
+      {user.bank && comp.bank && (
+        <div className="grid2 eq" style={{ marginTop: 20 }}>
+          <div>
+            <h3 className="hrow"><span className="swatch you" />Words your page repeats most</h3>
+            <Chips page={user} hot={hot} />
+            <p className="small">{anyHot ? "Outlined words are used far more than on the competitor (3x = three times as often, as a share of all words)."
+              : "None of these is used far more than on the competitor."} Common words like "the" and "and" are left out.</p>
+          </div>
+          <div>
+            <h3 className="hrow"><span className="swatch comp" />Words the competitor repeats most</h3>
+            <Chips page={comp} hot={new Map()} />
+            {theirs.length > 0 && <p className="small">The competitor leans more on {theirs.join(", ")}, which your page uses much less.</p>}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -72,6 +72,21 @@ def chart_points(tokens: list[str], max_points: int) -> list[list[int]]:
     return [[r, counts[r - 1]] for r in picks]
 
 
+def word_bank(tokens: Tokens, rules: dict) -> dict:
+    """Share of the page taken by its top words (all words, common ones kept) and the most-repeated
+    content words, for the plain "Word bank" section."""
+    wb = rules["word_bank"]
+    counts = sorted(Counter(tokens.all).values(), reverse=True)
+    total = sum(counts) or 1
+    top, nxt = wb["top_words"], wb["next_words"]
+    t = round(100 * sum(counts[:top]) / total)
+    m = round(100 * sum(counts[top:top + nxt]) / total)
+    top_content = sorted(Counter(tokens.content).items(), key=lambda kv: (-kv[1], kv[0]))[: wb["chips"]]
+    return {"top_share": t if counts else 0, "next_share": m if counts else 0,
+            "rest_share": max(0, 100 - t - m) if counts else 0,
+            "top_words": [{"word": w, "count": c} for w, c in top_content]}
+
+
 def analyze(page: Page, tokens: Tokens, ctx: AuditContext) -> AnalyzerResult:
     zr = ctx.rules["zipf"]
     res = fit(tokens.all, zr["trim_single_use_tail"], zr["min_points_after_trim"])
@@ -79,7 +94,7 @@ def analyze(page: Page, tokens: Tokens, ctx: AuditContext) -> AnalyzerResult:
     return AnalyzerResult(
         name="zipf",
         scores={"alpha": res["alpha"], "r2": res["r2"]},
-        findings={**res, "low_sample": low, "words": tokens.word_count},
+        findings={**res, "low_sample": low, "words": tokens.word_count, "bank": word_bank(tokens, ctx.rules)},
         chart_data={"points": chart_points(tokens.all, zr["chart_points"]),
                     "fit_line": _fit_line(res, len(set(tokens.all)))},
     )

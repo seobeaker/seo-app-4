@@ -19,9 +19,13 @@ difficulty, actions) and the Excel / CSV export come in Phase 2. Those report se
 3. The report is saved automatically. Open it again from **Saved audits** exactly as it was: reopening never
    fetches the pages again.
 
-Report sections in Phase 1: header, verdict with two scores, **Writing health** (two gauges plus a
-**Show the maths** toggle), side-by-side metrics, the vocabulary chart, most-used phrases, over-used words,
-notes, and a method footer that says how and when each page was read (with the exact text it read).
+Report sections in Phase 1, written for readers who aren't SEOs: a **verdict** in one plain sentence with two
+scores (each with a word such as "Needs work" or "Good") and four check cards (Length, Repetition, Reads
+naturally, Answers questions), each marked Ahead / On par / Behind with one thing to do; **Writing health** (two
+gauges plus a **Show the maths** toggle); side-by-side metrics with plain statuses; the **Word bank** (different
+words used, how much of the page its top 10 words take up, the most-repeated words with over-used ones outlined,
+and the Zipf chart under Show the maths); most-used phrases; over-used words; notes; and a method footer that says
+how and when each page was read (with the exact text it read).
 
 ### When DataForSEO can't read a page
 

@@ -49,6 +49,20 @@ natural_label = "Reads naturally"
 mostly_label = "Mostly natural"
 unusual_label = "Unusual pattern (may look templated or repetitive)"
 
+[word_bank]                    # "Word bank" section and the four check cards on the verdict
+top_words = 10                 # darkest part of the strip: share of the page taken by the top N words
+next_words = 40                # middle part: the next N words
+chips = 8                      # most-repeated words shown per page (common words left out)
+repetition_points = 5          # Repetition card: "Behind" when your top-10 share is this many points higher
+natural_points = 5             # Reads naturally card: "Behind" when your score is this many points lower
+ahead_ratio = 1.25             # Length and count rows: "Ahead" at 1.25x the competitor or more
+behind_ratio = 0.8             # "Behind" below 0.8x the competitor
+
+[score_words]                  # word shown next to each score (minimum score for each)
+Strong = 85
+Good = 70
+Fair = 55                      # below Fair = "Needs work"
+
 [density]                      # keyword density, percent of all words
 ideal_low = 0.5
 ideal_high = 3.0
@@ -81,10 +95,12 @@ C = 55                         # below C = D
 # Page blocks (simple text patterns, matched in headings and text; change for your niche) ---------
 [blocks.faq]
 label = "FAQ"
+add_text = "a short FAQ"
 heading_patterns = ["faq", "frequently asked", "common questions", "questions and answers", "q&a"]
 schema_types = ["FAQPage"]
 
 [blocks.size_guide]
 label = "Size guide"
+add_text = "a size guide"
 heading_patterns = ["size guide", "size chart", "sizing", "fit guide", "measurements"]
 schema_types = []

@@ -40,6 +40,13 @@ def test_full_run_saved_and_reopened(client):
     assert rep["scores"]["user"]["score"] < rep["scores"]["competitor"]["score"]
     assert rep["scores"]["user"]["partial"] is True
     assert rep["verdict"] and len(rep["stats"]) == 3
+    # Plain-English verdict: one sentence with the main problem highlighted, four check cards, score words.
+    assert [k["key"] for k in rep["checks"]] == ["length", "repetition", "natural", "questions"]
+    assert all(k["status"] in {"Ahead", "On par", "Behind"} and k["do"]["text"] for k in rep["checks"])
+    assert sum(p["em"] for p in rep["headline"]) <= 1 and "".join(p["text"] for p in rep["headline"]).endswith(".")
+    assert rep["score_words"]["user"] in {"Strong", "Good", "Fair", "Needs work"}
+    bank = rep["pages"]["user"]["bank"]
+    assert bank["top_share"] + bank["next_share"] + bank["rest_share"] == 100 and bank["top_words"]
     assert {r["key"] for r in rep["metrics_table"]} >= {"words", "variety", "density", "basics"}
     assert rep["pages"]["user"]["zipf"]["low_sample"] is True
     assert "midi" in {w["word"] for w in rep["pages"]["user"]["overused"]["words"]}

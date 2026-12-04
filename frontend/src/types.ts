@@ -79,6 +79,18 @@ export interface PageView {
     images: { total: number; with_alt: number }; links: { internal: number; external: number };
   };
   labels: { alpha: Band; r2: Band; alpha_short: string; r2_short: string };
+  /** Missing on reports saved before the plain-English report (version 1). */
+  bank?: { top_share: number; next_share: number; rest_share: number; top_words: { word: string; count: number }[] };
+}
+
+export type CheckStatus = "Ahead" | "On par" | "Behind";
+export interface CheckCard {
+  key: "length" | "repetition" | "natural" | "questions";
+  title: string;
+  status: CheckStatus;
+  user: { value: string; caption: string };
+  competitor: { value: string; caption: string };
+  do: { lead: string; text: string };
 }
 
 export interface ScorePart { key: string; label: string; weight: number; points: number | null; available: boolean }
@@ -93,6 +105,10 @@ export interface Report {
   pages: Record<Role, PageView>;
   scores: Record<Role, Score>;
   verdict: string[];
+  /** Plain-English verdict and check cards (version 2+; older saved reports fall back to verdict and stats). */
+  headline?: { text: string; em: boolean }[];
+  checks?: CheckCard[];
+  score_words?: Record<Role, string>;
   stats: { value: string; label: string }[];
   metrics_table: MetricRow[];
   phrases_reading: string;
@@ -103,6 +119,7 @@ export interface Report {
     alpha: { low: number; high: number }; r2: { natural: number; mostly: number };
     density: { ideal_low: number; ideal_high: number }; overused: { min_multiple: number; method: string };
     zipf: { trim_single_use_tail: boolean; low_sample_words: number };
+    word_bank?: { top_words: number; next_words: number };
   };
   sentences: { alpha: Record<string, string>; r2: Record<string, string> };
   sources: string[];
