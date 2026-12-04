@@ -40,6 +40,15 @@ class Settings(BaseSettings):
     # Instant Pages (same fallback): title, meta description and headings, which content parsing doesn't return.
     price_instant_pages: float = 0.0015
 
+    # Keyword data (DataForSEO Labs ranked keywords). Price per call and per returned keyword, used only for the
+    # estimate; the real cost is read from the response. Check https://dataforseo.com/pricing/dataforseo-labs.
+    keyword_data: bool = True      # false = content checks only (no ranked keywords, no cost for them)
+    ranked_keywords_limit: int = 500
+    price_labs_task: float = 0.012
+    price_labs_item: float = 0.00012
+    # Keywords missing difficulty or intent in the ranked-keywords answer are looked up for at most this many gaps.
+    enrich_limit: int = 100
+
     # How pages are read. "dataforseo" (default): both pages through DataForSEO On-Page (content parsing +
     # Instant Pages), so they are always read the same way (about $0.003 a page). "auto": a free normal fetch first,
     # DataForSEO only when you choose it for a blocked page. Sample data mode always uses "auto".

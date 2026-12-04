@@ -23,8 +23,11 @@ reopening a run renders stored data only.
 | `core/extractor.py` | Title, meta description, headings, image alt and link counts, JSON-LD types; main text by trafilatura with plain tag stripping as fallback (used when trafilatura keeps under 40% of the words, common on category pages); DataForSEO content parsing and pasted text |
 | `core/tokenizer.py` | `tokens_all` (stop words kept), `tokens_content` (removed), sentence segments, phrase counts |
 | `analyzers/` | `zipf`, `overused`, `phrases`, `metrics`. Each is `analyze(page, tokens, ctx) -> {scores, findings, chart_data}` and runs in order from `analyzers/base.py` |
-| `scoring/` | `plain_language.py` (bands), `scorer.py` (0 to 100 and grade, every part returned), `report.py` (verdict, stats, metrics table, reading sentences) |
-| `db.py` | SQLite tables from the spec: `project`, `audit_run`, `page_snapshot` (one per role, holds the extracted text), `keyword_row` and `action` (Phase 2), `api_cache`, `api_calls`, `markets`, `meta` |
+| `scoring/` | `plain_language.py` (bands), `scorer.py` (0 to 100 and grade, every part returned), `report.py` (verdict, check cards, metrics table, keyword section), `actions.py` (rule-based actions) |
+| `keywords.py` | Ranked keywords for a page URL (DataForSEO Labs), flattened to rows; difficulty / intent lookups for keywords missing them |
+| `analyzers/gaps.py` | Short / Medium / Long groups, gap rows, "in your copy?", tab summaries, coverage for the score |
+| `export.py` | Excel workbook (Summary, Metrics, Keyword Gaps, Phrases, Over-used words, Actions, Vocabulary chart, Method) and CSV zip, from the saved report only |
+| `db.py` | SQLite tables from the spec: `project`, `audit_run`, `page_snapshot` (one per role, holds the extracted text), `keyword_row` and `action` (unused: keyword rows and actions are stored in the report payload), `api_cache`, `api_calls`, `markets`, `meta` |
 | `dataforseo.py` | Same client as seo-app-3: retries, cache, real cost from the response, daily cap, sample mode |
 
 ## Choices made in Phase 1
@@ -38,7 +41,11 @@ reopening a run renders stored data only.
 - **Phrases** are counted inside sentences and must start and end with a content word, so "add to cart" stays
   readable instead of becoming "add cart".
 - **Keyword density** = keyword phrase occurrences (last word may be plural) / all words x 100.
-- **Score in Phase 1** leaves out the 25-point coverage part and scales the other 75 to 100 ("content-only").
+- **Coverage (25 points)**: the top 100 searches either page ranks for (by searches); each page gets the
+  search-weighted share found in its copy (Yes = 1, Partly = 0.5). Without keyword data the other 75 points are scaled to 100.
+- **Gaps**: competitor ranks top 100, you don't rank or rank below 20. Computed in app code from the two lists.
+- **Actions**: gap keywords grouped greedily by the distinctive word with the most searches; value = searches /
+  average difficulty (min 10); top third High. Plus thin copy, keyword over-use and missing title / H1 / meta.
 
 ## DataForSEO calls
 
@@ -48,6 +55,10 @@ reopening a run renders stored data only.
 | Test connection | `GET /v3/appendix/user_data` | free |
 | Reading each page (default `READ_PAGES_VIA=dataforseo`; with `auto` only when clicked for a blocked page) | `POST /v3/on_page/content_parsing/live` (body text) + `POST /v3/on_page/instant_pages` (title, meta, headings), both with `enable_javascript: true` | about $0.003 |
 
-Phase 2 adds `dataforseo_labs/google/ranked_keywords/live` for both page URLs (the page target must start with
-`https://` or DataForSEO returns the whole domain), with intent and difficulty read from the same response and
-`search_intent/live` / `bulk_keyword_difficulty/live` only for keywords missing them.
+Keyword data (after both pages are read; cached 7 days, so retries and re-runs inside a week don't pay again):
+
+| When | Endpoint | Cost |
+| --- | --- | --- |
+| Each page | `POST /v3/dataforseo_labs/google/ranked_keywords/live` (target = the page URL with `https://`, or DataForSEO returns the whole domain; organic, top 500 by searches) | $0.012 + $0.00012 per keyword returned |
+| Gap keywords missing difficulty (up to 100) | `POST /v3/dataforseo_labs/google/bulk_keyword_difficulty/live` | $0.012 + $0.00012 per keyword |
+| Gap keywords missing intent (up to 100) | `POST /v3/dataforseo_labs/google/search_intent/live` | $0.012 + $0.00012 per keyword |

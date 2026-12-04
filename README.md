@@ -6,8 +6,9 @@ setup as seo-app-1 to seo-app-3.
 
 ![Report (sample pages)](docs/screenshot.png)
 
-**Status: Phase 1** (content analysis). Keyword data from DataForSEO (ranked keywords, gaps, intent,
-difficulty, actions) and the Excel / CSV export come in Phase 2. Those report sections show a "Phase 2" card for now.
+**Status: Phase 2** (content analysis plus keyword data). Both pages' ranked keywords come from DataForSEO, with
+keyword gaps, search intent, difficulty, rule-based actions and Excel / CSV export. Phase 3 adds comparing two runs
+and tracking action status in the app.
 
 ## What it does
 
@@ -19,13 +20,16 @@ difficulty, actions) and the Excel / CSV export come in Phase 2. Those report se
 3. The report is saved automatically. Open it again from **Saved audits** exactly as it was: reopening never
    fetches the pages again.
 
-Report sections in Phase 1, written for readers who aren't SEOs: a **verdict** in one plain sentence with two
+Report sections, written for readers who aren't SEOs: a **verdict** in one plain sentence with two
 scores (each with a word such as "Needs work" or "Good") and four check cards (Length, Repetition, Reads
 naturally, Word variety), each marked Ahead / On par / Behind with one thing to do (the Word variety card shows the
 number on a small scale: closer to 1 = more natural); side-by-side metrics with plain statuses; the **Word bank**
 (different words used, how much of the page its top 10 words take up, the most-repeated words with every over-used
 word outlined, and one **Show the maths** toggle with the Zipf chart, alpha and R² and the score breakdown);
-most-used phrases; notes; and a method footer that says how and when each page was read (with the exact text it read).
+**Short vs long searches** each page ranks for (stacked bars, Short = 1 to 2 words, Medium = 3, Long = 4+);
+**Keyword gaps** in tabs (All / Short / Medium / Long) with searches a month, difficulty, both ranks, whether the
+phrase is already in your copy and search intent; most-used phrases; **Recommended actions** (High / Medium / Low
+cards made by fixed rules); notes; and a method footer that says how and when each page was read (with the exact text it read).
 
 ### When DataForSEO can't read a page
 
@@ -47,7 +51,9 @@ default instead, set `READ_PAGES_VIA=auto` in `.env`.
 | **Over-used words** | Words your page uses at least 2.5x as often (as a share of all words) as the page that ranks. Shown outlined in the Word bank. |
 | **Most-used phrases** | 2- and 3-word phrases that start and end with a real word ("add to cart", "wedding guest"). |
 | **Long phrases tied to the keyword** | Different 4-word phrases on the page that include a word from the keyword. |
-| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, on-page basics 10. The 25 points for covering the competitor's ranked phrases arrive in Phase 2, so Phase 1 scores are worked out from 75 and marked "content-only". A content-only score measures depth and writing, not ranking: a page that ranks lower (on links or authority) can still score higher. A title or meta description that couldn't be read is left out of the score, not counted as missing. |
+| **Keyword gaps** | Searches the competitor's page ranks for (top 100) where yours doesn't rank, or ranks below position 20 (`weak_rank` in `rules.toml`). "In your copy?" is Yes when the phrase is in your text, Partly when at least half of its main words are. |
+| **Recommended actions** | Gap searches grouped by the word they share ("Cover \"linen\" searches"), ranked by monthly searches / difficulty, plus fixed rules: thin copy, keyword over-use, keyword missing from the title, H1 or meta description. No AI: every number comes from the report. |
+| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, coverage 25 (how much of the top 100 searches either page ranks for, weighted by searches, appear in the page's copy), on-page basics 10. If keyword data isn't available, the score is worked out from the other 75. The score measures content, not ranking: a page that ranks lower (on links or authority) can still score higher. A title or meta description that couldn't be read is left out, not counted as missing. |
 
 These are rules of thumb from ordinary writing, **not Google ranking factors**. Zipf's law is a diagnostic
 lens. Every threshold, weight and label lives in [`backend/app/rules.toml`](backend/app/rules.toml), so you can
@@ -97,7 +103,7 @@ the `./data:/data` line in `docker-compose.yml` to that folder, for example
 # backend (Python 3.12)
 cd backend && python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest                                    # 39 tests, no network
+pytest                                    # 50 tests, no network
 uvicorn app.main:app --reload --port 8004
 
 # frontend (Node 22)

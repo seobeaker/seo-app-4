@@ -91,3 +91,24 @@ headings_full_at = 3           # H2+H3 count that earns the full headings points
 A = 85
 B = 70
 C = 55                         # below C = D
+
+# Keyword data (Phase 2) ----------------------------------------------------------------------------
+[keywords]
+weak_rank = 20                 # a keyword counts as a gap when you don't rank, or rank below this position
+coverage_top = 100             # coverage score: the top N keywords (by searches) either page ranks for
+partly_share = 0.5             # "Partly" in your copy: at least this share of the keyword's main words appear
+short_max_words = 2            # Short = 1 to 2 words, Medium = 3 words, Long = 4+ words
+medium_words = 3
+table_rows = 300               # most gap keywords kept in the report and export (by searches)
+
+[keywords.advice]
+all = "Start with the Medium and Long tabs: they are easier to win than Short ones."
+short = "Hard to win: short searches need site authority and a strong category page."
+medium = "Best balance: add a section to this page, or a landing page for a group of them."
+long = "Quickest wins: answer them in copy blocks or short Q&A on this page."
+
+[actions]
+max_cluster_actions = 5        # most "Cover ..." actions built from groups of gap keywords
+min_cluster_volume = 0         # skip groups with fewer monthly searches than this
+expand_below = 0.5             # "Expand the copy" when your page has under half the competitor's words
+

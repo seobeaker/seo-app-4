@@ -1,0 +1,117 @@
+"""Recommended actions, by deterministic rules (no AI). Every number and keyword comes from the report data.
+
+- Gap keywords are grouped by the distinctive word they share (a word that isn't part of the target keyword or a
+  common word). Each group becomes one "Cover ..." action, ranked by monthly searches / average difficulty.
+- Fixed rules: thin copy, keyword over-use, keyword missing from the title, H1 or meta description.
+- Priority: the top third of group actions by value are High, the next third Medium, the rest Low. Quick fixes
+  (title, H1, meta) are boosted.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+
+from ..core.tokenizer import stopwords, words
+
+
+def _fmt(n: int | float | None) -> str:
+    return "-" if n is None else f"{round(n):,}"
+
+
+def _quote(ws: list[str]) -> str:
+    q = [f'"{w}"' for w in ws]
+    return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " and " + q[-1]
+
+
+def cluster_gaps(gaps: list[dict], keyword: str) -> list[dict]:
+    """Greedy grouping: pick the distinctive word with the most searches, take every gap that contains it, repeat."""
+    sw = stopwords()
+    base = set(words(keyword, min_length=1))
+
+    def distinct(kw: str) -> set[str]:
+        return {w for w in words(kw, min_length=2) if w not in sw and w not in base and not w.isdigit()}
+
+    left = [g for g in gaps]
+    clusters = []
+    while left:
+        weight: dict[str, int] = defaultdict(int)
+        for g in left:
+            for w in distinct(g["keyword"]):
+                weight[w] += max(g["search_volume"] or 0, 1)
+        if not weight:
+            break
+        word = max(weight.items(), key=lambda kv: (kv[1], kv[0]))[0]
+        members = [g for g in left if word in distinct(g["keyword"])]
+        left = [g for g in left if g not in members]
+        clusters.append({"word": word, "keywords": members})
+    if left:
+        clusters.append({"word": None, "keywords": left})  # versions of the target keyword itself
+    return clusters
+
+
+def _cluster_action(c: dict, keyword: str) -> dict:
+    ks = c["keywords"]
+    vol = sum(g["search_volume"] or 0 for g in ks)
+    diffs = [g["difficulty"] for g in ks if g["difficulty"] is not None]
+    avg = sum(diffs) / len(diffs) if diffs else 50
+    top = [g["keyword"] for g in ks[:3]]
+    drange = f"difficulty {min(diffs)} to {max(diffs)}" if diffs and min(diffs) != max(diffs) else \
+        f"difficulty {diffs[0]}" if diffs else "difficulty not known"
+    absent = sum(1 for g in ks if g["in_copy"] != "yes")
+    one = len(ks) == 1
+    if one:
+        title = f'Cover "{ks[0]["keyword"]}"'
+    else:
+        title = f'Cover "{c["word"]}" searches' if c["word"] else f'Cover more versions of "{keyword}"'
+    more = f" and {len(ks) - 3} more" if len(ks) > 3 else ""
+    if absent == 0:
+        tail = ("Your copy already uses it, but the page doesn't rank for it yet: give it its own heading."
+                if one else "Your copy already uses them, but the page doesn't rank for them yet: give them their own "
+                            "section or heading.")
+    elif one:
+        tail = "Your copy doesn't use this phrase yet. Add a section or paragraph that answers it."
+    else:
+        tail = (f"{absent} of these {'is' if absent == 1 else 'are'} not in your copy word for word. "
+                "Add a section that answers them.")
+    detail = f"The competitor ranks for {_quote(top)}{more} ({_fmt(vol)} searches a month, {drange}). {tail}"
+    return {"kind": "cluster", "title": title, "detail": detail, "keywords": [g["keyword"] for g in ks],
+            "volume": vol, "difficulty": round(avg) if diffs else None, "value": vol / max(avg, 10)}
+
+
+def build_actions(u: dict, c: dict, gaps: list[dict], keyword: str, rules: dict) -> list[dict]:
+    """u / c: page views (metrics). gaps: from find_gaps (may be empty when keyword data isn't available)."""
+    a = rules["actions"]
+    out: list[dict] = []
+    clusters = [cl for cl in cluster_gaps(gaps, keyword)
+                if sum(g["search_volume"] or 0 for g in cl["keywords"]) >= a["min_cluster_volume"]]
+    acts = sorted((_cluster_action(cl, keyword) for cl in clusters), key=lambda x: -x["value"])[: a["max_cluster_actions"]]
+    n = len(acts)
+    for i, act in enumerate(acts):
+        act["priority"] = "High" if i < max(1, round(n / 3)) else "Medium" if i < max(2, round(2 * n / 3)) else "Low"
+    out += acts
+
+    um, cm = u["metrics"], c["metrics"]
+    if cm["words"] and um["words"] < a["expand_below"] * cm["words"]:
+        target = int(round(cm["words"] * 0.8, -1))
+        out.append({"kind": "length", "priority": "High", "title": f"Expand the copy toward about {target:,} words",
+                    "detail": f"Your page has {um['words']:,} words against {cm['words']:,} on the page that ranks. "
+                              "Use the extra words for the gap searches above, not for repeating the keyword.",
+                    "keywords": [], "volume": None, "difficulty": None})
+    if um["keyword_density"] > rules["density"]["ideal_high"]:
+        out.append({"kind": "density", "priority": "Medium", "title": f'Use "{keyword}" less often',
+                    "detail": f'"{keyword}" makes up {um["keyword_density"]:.1f}% of your words (over '
+                              f'{rules["density"]["ideal_high"]:g}% reads as repetition). Rewrite repeated sales '
+                              "phrases with details: what it is, what it's for and who it suits.",
+                    "keywords": [keyword], "volume": None, "difficulty": None})
+    for field, label, prio, how in (("in_title", "page title", "High", "Put it near the start of the title."),
+                                    ("in_h1", "main heading (H1)", "High", "Use it in the main heading."),
+                                    ("in_meta", "meta description", "Medium",
+                                     "Write a meta description of about 150 characters that uses it once.")):
+        if um.get(field) is False:
+            out.append({"kind": "basics", "priority": prio, "title": f'Add "{keyword}" to the {label}',
+                        "detail": f"Quick fix. {how}", "keywords": [keyword], "volume": None, "difficulty": None})
+    order = {"High": 0, "Medium": 1, "Low": 2}
+    out.sort(key=lambda x: order[x["priority"]])
+    for i, act in enumerate(out, start=1):
+        act["id"] = i
+        act.pop("value", None)
+    return out

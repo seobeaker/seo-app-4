@@ -109,10 +109,7 @@ export default function NewAudit({ health, creds }: { health: Health | null; cre
                 : <><span className="dot off" />No DataForSEO login yet</>}
               {" · "}<a className="link" href="#settings">Settings</a>
             </span>
-            {viaDfs
-              ? <span className="status"><Info />Estimated cost about ${(2 * pageUsd).toFixed(3)}: both pages are read through DataForSEO, so they are read the same way.</span>
-              : <span className="status"><Info />Estimated cost $0.00: both pages are read directly{health?.mock ? " (sample data mode)" : ""}.
-                If a site blocks the app you can choose the DataForSEO page fetch (about ${pageUsd.toFixed(3)} a page).</span>}
+            <span className="status"><Info />{costLine(health, viaDfs, pageUsd)}</span>
           </div>
           <button className={`pill${busy ? " busy" : ""}`} onClick={() => void run()} disabled={!ready || busy}>
             {busy ? <><span className="spin" />Starting…</> : <>Run audit <Arrow /></>}
@@ -122,3 +119,13 @@ export default function NewAudit({ health, creds }: { health: Health | null; cre
     </main>
   );
 }
+
+function costLine(health: Health | null, viaDfs: boolean, pageUsd: number): string {
+  if (health?.mock) return "Sample data mode: nothing is charged, and the keyword data is made-up sample data.";
+  const kw = health?.keyword_data !== false;
+  const kwMin = 2 * (health?.keywords_page_usd ?? 0.012), kwMax = health?.keywords_max_usd ?? 0.144;
+  const read = viaDfs ? 2 * pageUsd : 0;
+  if (!kw) return viaDfs ? `Estimated cost about $${read.toFixed(3)}: both pages are read through DataForSEO.` : "Estimated cost $0.00: both pages are read directly.";
+  return `Estimated cost $${(read + kwMin).toFixed(3)} to $${(read + kwMax).toFixed(2)}, usually a few cents: ${viaDfs ? "reading both pages and " : ""}the searches each page ranks for (DataForSEO charges per keyword returned).`;
+}
+
