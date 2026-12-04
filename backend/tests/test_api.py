@@ -38,7 +38,16 @@ def test_full_run_saved_and_reopened(client):
     assert run["location_name"] == "Australia" and "scores_json" not in run and "page_json" not in str(run)
     rep = client.get(f"/api/runs/{run_id}/report").json()
     assert rep["scores"]["user"]["score"] < rep["scores"]["competitor"]["score"]
-    assert rep["scores"]["user"]["partial"] is True
+    assert rep["scores"]["user"]["partial"] is False  # keyword coverage is in the score (sample data mode)
+    kd = rep["keyword_data"]
+    assert kd["available"] and kd["ranked"]["competitor"] > 0 and kd["gap_total"] == kd["tabs"]["all"]["count"]
+    assert sum(kd["tabs"][g]["count"] for g in ("short", "medium", "long")) == kd["gap_total"]
+    assert all(g["in_copy"] in {"yes", "partly", "no"} and g["group"] in {"short", "medium", "long"} for g in kd["gaps"])
+    assert all(g["difficulty"] is not None and g["intent"] for g in kd["gaps"])  # filled by the follow-up lookups
+    assert rep["actions"] and {a["priority"] for a in rep["actions"]} <= {"High", "Medium", "Low"}
+    assert any(a["kind"] == "cluster" for a in rep["actions"])
+    ranked = next(r for r in rep["metrics_table"] if r["key"] == "ranked")
+    assert ranked["competitor"] == kd["ranked"]["competitor"]
     assert rep["verdict"] and len(rep["stats"]) == 3
     # Plain-English verdict: one sentence with the main problem highlighted, four check cards, score words.
     assert [k["key"] for k in rep["checks"]] == ["length", "repetition", "natural", "variety"]
@@ -80,7 +89,8 @@ def test_dataforseo_page_fetch_fallback_in_sample_mode(client):
     run_id = start(client)
     r = client.post(f"/api/runs/{run_id}/pages/competitor/retry", json={"method": "dataforseo"}).json()
     assert r["status"] == "done" and r["pages"]["competitor"]["fetch_method"] == "dataforseo"
-    assert r["actual_cost"] == 0.003  # content parsing + instant pages
+    kw_cost = r["report"]["keyword_data"]["cost"]
+    assert abs(r["actual_cost"] - (0.003 + kw_cost)) < 1e-6  # content parsing + instant pages + keyword data
     comp = r["report"]["pages"]["competitor"]
     assert comp["page"]["title"] == "Sample page title" and comp["metrics"]["in_title"] is False
     assert comp["page"]["headings"][0] == {"level": 1, "text": "Sample page fetched in sample data mode"}
@@ -117,7 +127,7 @@ def test_both_pages_read_through_dataforseo(client):
     run = client.get(f"/api/runs/{run_id}").json()
     assert run["status"] == "done"
     assert {p["fetch_method"] for p in run["pages"].values()} == {"dataforseo"}
-    assert run["actual_cost"] == 0.006
+    assert abs(run["actual_cost"] - (0.006 + run["report"]["keyword_data"]["cost"])) < 1e-6
     assert not any("read different ways" in w for w in run["report"]["warnings"])
 
 
@@ -129,3 +139,29 @@ def test_dataforseo_default_needs_a_login(tmp_path):
         assert c.get("/api/health").json()["read_via"] == "dataforseo"
         r = c.post("/api/runs", json={"user_url": USER, "keyword": "k", "competitor_url": COMP})
         assert r.status_code == 400 and "Settings" in r.json()["detail"]
+
+
+def test_excel_and_csv_export(client):
+    import io
+    import zipfile
+
+    from openpyxl import load_workbook
+
+    client.app.state.audits.http = fake_web()
+    run_id = start(client)
+    calls_before = client.app.state.db.spend_total()
+    client.app.state.audits.http = None
+    r = client.get(f"/api/runs/{run_id}/export.xlsx")
+    assert r.status_code == 200 and "content-gap-midi-dress" in r.headers["content-disposition"]
+    wb = load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Summary", "Metrics", "Keyword Gaps", "Phrases", "Over-used words", "Actions",
+                             "Vocabulary", "Method and notes"]
+    gaps = wb["Keyword Gaps"]
+    assert [c.value for c in gaps[1]][:3] == ["Keyword", "Group", "Searches/mo"]
+    assert isinstance(gaps["C2"].value, int) and gaps.auto_filter.ref and gaps.freeze_panes == "A2"
+    assert wb["Actions"].data_validations.dataValidation[0].formula1 == '"To do,Doing,Done"'
+    assert wb["Vocabulary"]._charts
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run_id}/export.csv").content))
+    assert sorted(z.namelist()) == ["keyword-gaps.csv", "metrics.csv"]
+    assert z.read("keyword-gaps.csv").decode("utf-8-sig").startswith("Keyword,Group,Searches/mo")
+    assert client.app.state.db.spend_total() == calls_before  # export never calls DataForSEO

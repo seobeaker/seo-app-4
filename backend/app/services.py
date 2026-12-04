@@ -19,6 +19,7 @@ from .core.tokenizer import tokenize
 from .dataforseo import DataForSEOClient, DataForSEOError
 from .db import Database, utcnow
 from .rules import get_rules
+from .keywords import enrich, ranked_estimate, ranked_keywords
 from .scoring.report import build_report
 
 log = logging.getLogger(__name__)
@@ -212,9 +213,14 @@ class AuditService:
     def estimate(self, read_via: str | None = None) -> dict:
         read_via = read_via or self.read_via()
         fallback = round(self.s.price_content_parsing + self.s.price_instant_pages, 5)
-        return {"estimated_usd": 2 * fallback if read_via == "dataforseo" else 0.0, "fallback_page_usd": fallback,
-                "note": "A normal audit makes no DataForSEO calls. The DataForSEO page fetch for a blocked page "
-                        f"costs about ${fallback:.4f} and only runs when you choose it."}
+        pages = 2 * fallback if read_via == "dataforseo" else 0.0
+        kw_max = 2 * ranked_estimate(self.s) if self.s.keyword_data else 0.0
+        kw_typical = 2 * (self.s.price_labs_task + 100 * self.s.price_labs_item) if self.s.keyword_data else 0.0
+        return {"estimated_usd": round(pages + kw_typical, 4), "max_usd": round(pages + kw_max, 4),
+                "pages_usd": round(pages, 4), "keywords_usd": round(kw_typical, 4), "keywords_max_usd": round(kw_max, 4),
+                "fallback_page_usd": fallback,
+                "note": "Keyword data costs $0.012 a page plus $0.00012 for each keyword it returns, so most audits "
+                        f"cost a few cents and at most about ${pages + kw_max:.2f}."}
 
     async def create(self, req: AuditRequest) -> int:
         try:
@@ -360,12 +366,43 @@ class AuditService:
             results[role] = run_all(page, tokens[role], ctx)
             self.db.save_page(run_id, role, status="ok", page={k: v for k, v in page.to_dict().items() if k != "text"},
                               text=page.text, analysis={k: r.findings for k, r in results[role].items()})
-        report = build_report(run["inputs"], page_objs, results, rules, run["created_at"])
+        self.db.update_run(run_id, status="running",
+                           progress={"step": "Getting the searches each page ranks for", "pct": 90})
+        keywords = await self._keywords(run_id, run)
+        report = build_report(run["inputs"], page_objs, results, rules, run["created_at"], keywords)
         report["actual_cost"] = round(self.db.get_run(run_id)["actual_cost"], 5)
         scores = {role: {"score": report["scores"][role]["score"], "grade": report["scores"][role]["grade"]}
                   for role in ROLES}
         self.db.update_run(run_id, status="done", scores=scores, report=report,
                            progress={"step": "Done", "pct": 100})
+
+    async def _keywords(self, run_id: int, run: dict) -> dict:
+        """Ranked keywords for both pages (cached for CACHE_TTL_DAYS, so retries and re-runs don't pay twice).
+        Never raises: if DataForSEO can't answer, the report still has the content checks."""
+        if not self.s.keyword_data:
+            return {"available": False, "note": "Keyword data is switched off (KEYWORD_DATA=false in .env)."}
+        if not self.client.mock and not all(self.client.get_auth()):
+            return {"available": False, "note": "Add your DataForSEO login on the Settings page to get keyword gaps."}
+        inp = run["inputs"]
+        loc, lang = int(inp.get("location_code") or 2036), inp.get("language_code") or "en"
+        pages = self.db.pages(run_id)
+        out: dict = {"available": True, "cost": 0.0, "fetched_at": None}
+        try:
+            for role in ROLES:
+                res = await ranked_keywords(self.client, self.s, pages[role]["url"], loc, lang)
+                out[role] = res["rows"]
+                out["cost"] += res["cost"]
+                out["fetched_at"] = min(filter(None, [out["fetched_at"], res["fetched_at"]]))
+                self.db.add_run_cost(run_id, res["cost"])
+            mine = {r["keyword"] for r in out["user"]}
+            gap_rows = [r for r in out["competitor"] if r["keyword"] not in mine]
+            extra = await enrich(self.client, self.s, gap_rows, loc, lang)
+            out["cost"] += extra
+            self.db.add_run_cost(run_id, extra)
+        except DataForSEOError as e:
+            log.warning("keyword data failed for run %s: %s", run_id, e)
+            return {"available": False, "note": f"Keyword data could not be pulled from DataForSEO: {e}"}
+        return out
 
     async def retry(self, run_id: int, role: str, body: RetryIn) -> dict:
         if role not in ROLES:

@@ -6,7 +6,10 @@ export interface Market {
   country_iso_code: string | null;
 }
 
-export interface Health { ok: boolean; mock: boolean; credentials_set: boolean; phase: number; fallback_page_usd: number; read_via: "auto" | "dataforseo" }
+export interface Health {
+  ok: boolean; mock: boolean; credentials_set: boolean; phase: number; fallback_page_usd: number; read_via: "auto" | "dataforseo";
+  keyword_data?: boolean; keywords_page_usd?: number; keywords_max_usd?: number;
+}
 export interface Usage { spent_today_usd: number; spent_total_usd: number; cap_usd: number }
 export interface CredStatus { login: string; password_set: boolean; source: "app" | "env" | "none"; mock: boolean }
 
@@ -119,7 +122,9 @@ export interface Report {
   phrases_reading: string;
   overused_line: string;
   warnings: string[];
-  keyword_data: { available: boolean; note: string };
+  keyword_data: KeywordData;
+  /** Rule-based actions (version 3+). */
+  actions?: Action[];
   thresholds: {
     alpha: { low: number; high: number }; r2: { natural: number; mostly: number };
     density: { ideal_low: number; ideal_high: number }; overused: { min_multiple: number; method: string };
@@ -129,4 +134,30 @@ export interface Report {
   sentences: { alpha: Record<string, string>; r2: Record<string, string> };
   sources: string[];
   actual_cost: number;
+}
+
+export type Group = "short" | "medium" | "long";
+export interface GapRow {
+  keyword: string; words: number; group: Group; search_volume: number | null; difficulty: number | null;
+  intent: string | null; competitor_rank: number | null; user_rank: number | null; in_copy: "yes" | "partly" | "no";
+}
+export interface TabSummary { count: number; volume: number; intent_mix: { intent: string; share: number }[]; advice: string }
+export interface LengthMix { total: number; groups: Record<Group, { keywords: number; volume: number; share: number }> }
+export interface KeywordData {
+  available: boolean;
+  note?: string;
+  fetched_at?: string | null;
+  cost?: number;
+  weak_rank?: number;
+  ranked?: Record<Role, number>;
+  ranked_volume?: Record<Role, number>;
+  mix?: Record<Role, LengthMix>;
+  tabs?: Record<"all" | Group, TabSummary>;
+  gaps?: GapRow[];
+  gap_total?: number;
+  coverage?: { keywords: number; user: number | null; competitor: number | null };
+}
+export interface Action {
+  id: number; kind: string; priority: "High" | "Medium" | "Low"; title: string; detail: string;
+  keywords: string[]; volume: number | null; difficulty: number | null;
 }

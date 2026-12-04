@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Doc, Download, Info, Refresh } from "../components/Icons";
-import { CheckCards, Placeholder, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
+import { ActionCards, GapTabs, LengthMixBars } from "../components/KeywordParts";
+import { CheckCards, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
 
@@ -57,8 +58,13 @@ function RunHeader({ run, report }: { run: Run; report?: Report }) {
           <h1>"{run.keyword}": your page vs the page that ranks</h1>
         </div>
         <div className="row">
-          <button className="ghost" disabled title="Excel export arrives in Phase 2"><Download />Export Excel</button>
-          <button className="ghost" disabled title="CSV export arrives in Phase 2"><Download />Export CSV</button>
+          {report ? <>
+            <a className="ghost" href={`/api/runs/${run.id}/export.xlsx`} download><Download />Export Excel</a>
+            <a className="ghost" href={`/api/runs/${run.id}/export.csv`} download title="A .zip with keyword-gaps.csv and metrics.csv"><Download />Export CSV</a>
+          </> : <>
+            <button className="ghost" disabled><Download />Export Excel</button>
+            <button className="ghost" disabled><Download />Export CSV</button>
+          </>}
           <button className="pill sm" onClick={() => void rerun()}><Refresh />Re-run</button>
         </div>
       </div>
@@ -119,6 +125,7 @@ function FixPage({ run, role, health, creds, onDone }: {
 
 function ReportView({ run, report, onChange }: { run: Run; report: Report; onChange: (r: Run) => void }) {
   const u = report.pages.user, c = report.pages.competitor;
+  const kd = report.keyword_data;
   const [bankMaths, setBankMaths] = useState(false);
   const th = report.thresholds;
   const maxPhrase = Math.max(1, ...u.phrases.top.map((p) => p.count), ...c.phrases.top.map((p) => p.count));
@@ -148,7 +155,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
             <ScoreBox role="user" score={report.scores.user} word={report.score_words?.user} />
             <ScoreBox role="competitor" score={report.scores.competitor} word={report.score_words?.competitor} />
             <p className="small span2">This score checks the writing only. Rankings also depend on links and site strength, so a lower
-              score doesn't always mean a lower ranking.{report.scores.user.partial && " Points for the searches each page ranks for are added in Phase 2."}</p>
+              score doesn't always mean a lower ranking.{report.scores.user.partial && " Keyword data wasn't available, so the score is worked out from the other 75 points."}</p>
           </div>
         </div>
       </section>
@@ -203,7 +210,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
                 {report.scores.user.parts.map((p, i) => {
                   const cp = report.scores.competitor.parts[i];
                   return <tr key={p.key}><td>{p.label}</td><td className="num">{p.weight}</td>
-                    <td className="num">{p.available ? p.points : "Phase 2"}</td><td className="num">{cp.available ? cp.points : "Phase 2"}</td></tr>;
+                    <td className="num">{p.available ? p.points : "n/a"}</td><td className="num">{cp.available ? cp.points : "n/a"}</td></tr>;
                 })}
                 <tr className="tot"><td>Total</td><td className="num">{report.scores.user.possible}</td>
                   <td className="num">{report.scores.user.points} → {report.scores.user.score}/100</td>
@@ -215,12 +222,27 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         )}
       </section>
 
-      <Placeholder title="Short vs long phrases each page ranks for">
-        The share of each page's ranked keywords that are short (1 to 2 words), medium (3 words) and long (4+ words) comes from DataForSEO in Phase 2.
-      </Placeholder>
-      <Placeholder title="Keyword gaps: the competitor ranks for them, you don't">
-        The tabbed gap table (All, Short, Medium, Long) with searches per month, difficulty, ranks, search intent and whether each keyword is already in your copy arrives in Phase 2.
-      </Placeholder>
+      {/* Keyword data */}
+      {kd.available ? <>
+        <section className="card pad">
+          <h2>Short vs long searches each page ranks for</h2>
+          <p className="small">Searches where each page shows in Google's top 100, split by length. Short searches (1 to 2 words) are
+            the hardest to win; long ones (4+ words) are usually the quickest.</p>
+          <LengthMixBars kd={kd} />
+        </section>
+        <section className="card">
+          <div className="tbar"><div><h2>Keyword gaps: the competitor ranks for them, you don't</h2>
+            <p className="small">{nf(kd.gap_total)} searches the competitor's page ranks for where yours doesn't, worth {nf(kd.tabs?.all.volume)} searches a month.
+              {kd.coverage?.user != null && ` Your copy covers ${Math.round(100 * kd.coverage.user)}% of the top searches either page ranks for (by searches), against ${Math.round(100 * (kd.coverage.competitor ?? 0))}% for the competitor.`}</p></div></div>
+          <GapTabs kd={kd} />
+        </section>
+      </> : (
+        <section className="card pad placeholder">
+          <h2>Keyword gaps</h2>
+          <p className="small">{kd.note ?? "Keyword data was not pulled for this audit."} The content checks above don't need it.
+            {report.version < 3 && " This audit was saved before keyword data was added: press Re-run to get it."}</p>
+        </section>
+      )}
 
       {/* Phrases */}
       <section className="card pad">
@@ -233,9 +255,15 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         <p className="reading"><b>Reading it:</b> {report.phrases_reading}</p>
       </section>
 
-      <Placeholder title="Recommended actions">
-        Prioritised actions that name specific gap keywords, their search volume and difficulty are generated by rules in Phase 2.
-      </Placeholder>
+      {/* Actions */}
+      {report.actions && (
+        <section className="card pad">
+          <h2>Recommended actions</h2>
+          <p className="small">Worked out by fixed rules from the numbers in this report, most valuable first. Groups of gap searches are
+            ranked by monthly searches divided by difficulty.</p>
+          <ActionCards actions={report.actions} />
+        </section>
+      )}
 
       <NotesCard run={run} onChange={onChange} />
 
@@ -250,7 +278,9 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
           })}
           <li><b>Words:</b><span>every word of 2+ letters in the main text. Common words (the, and, of) are kept for the word-pattern checks and left out of phrases and over-used words.</span></li>
           <li><b>Zipf's law</b><span>is used here as a diagnostic lens on writing patterns. It is not a Google ranking factor.</span></li>
-          <li><b>Keyword data:</b><span>not used yet. Rankings, gaps and actions from DataForSEO arrive in Phase 2, with the date the data was pulled.</span></li>
+          <li><b>Keyword data:</b><span>{kd.available
+            ? <>DataForSEO Labs ranked keywords (organic, top 100) for both page URLs, pulled {fmtTime(kd.fetched_at)}. Keyword data cost {usd(kd.cost ?? 0, 4)}.</>
+            : kd.note ?? "not pulled for this audit."}</span></li>
         </ul>
         <p className="small">Report saved {fmtDate(report.created_at)}. Reopening it uses the saved data only: nothing is fetched again.</p>
       </footer>

@@ -3,7 +3,9 @@ this payload, so a saved run reopens exactly as it was without fetching or calli
 from __future__ import annotations
 
 from ..core.tokenizer import words
+from ..analyzers import gaps as gp
 from ..analyzers.phrases import keyword_words, related
+from .actions import build_actions
 from . import plain_language as pl
 from .scorer import score_page
 
@@ -188,7 +190,7 @@ def checks(u: dict, c: dict, rules: dict) -> list[dict]:
     return out
 
 
-def headline(u: dict, c: dict, cards: list[dict], rules: dict) -> list[dict]:
+def headline(u: dict, c: dict, cards: list[dict], rules: dict, gaps_info: dict | None = None) -> list[dict]:
     """The verdict as one plain sentence, in parts so the screen can highlight the main problem:
     [{"text": ..., "em": bool}]."""
     st = {k["key"]: k["status"] for k in cards}
@@ -196,6 +198,9 @@ def headline(u: dict, c: dict, cards: list[dict], rules: dict) -> list[dict]:
     clauses: list[tuple[str, str]] = []  # (highlighted part, rest)
     if st["length"] == "Behind":
         clauses.append(("has less to say", f" ({_fmt_int(um['words'])} words against {_fmt_int(cm['words'])})"))
+    if gaps_info and gaps_info["count"]:
+        clauses.append((f"misses {gaps_info['count']:,} searches the competitor ranks for",
+                        f" ({gaps_info['volume']:,} a month)"))
     if st["repetition"] == "Behind":
         clauses.append(("repeats the same few words", " more than the page that ranks"))
     if st["natural"] == "Behind":
@@ -208,7 +213,7 @@ def headline(u: dict, c: dict, cards: list[dict], rules: dict) -> list[dict]:
             clauses.append(("leans on a few words a lot", ""))
     if not clauses:
         return [{"text": "Your page is level with or ahead of the page that ranks on every check below, so "
-                         "the gap is likely elsewhere, such as links, site strength or the searches it covers.",
+                         "the gap is likely elsewhere, such as links or site strength.",
                  "em": False}]
     if st["length"] == "Ahead":
         lead = "Your page has plenty of words, but it "
@@ -226,7 +231,7 @@ def headline(u: dict, c: dict, cards: list[dict], rules: dict) -> list[dict]:
     return parts
 
 
-def metric_rows(u: dict, c: dict, keyword: str, rules: dict) -> list[dict]:
+def metric_rows(u: dict, c: dict, keyword: str, rules: dict, kw: dict | None = None) -> list[dict]:
     um, cm = u["metrics"], c["metrics"]
 
     def gap(a: float, b: float) -> str:
@@ -261,8 +266,12 @@ def metric_rows(u: dict, c: dict, keyword: str, rules: dict) -> list[dict]:
         {"key": "subheadings", "label": "Subheadings (H2/H3)", "user": um["subheadings"], "competitor": cm["subheadings"],
          "meaning": "Structure that lets one page answer many questions",
          "status": gap(um["subheadings"], cm["subheadings"])},
-        {"key": "ranked", "label": "Keywords ranked", "user": None, "competitor": None,
-         "meaning": "From DataForSEO ranked-keywords data", "status": "Phase 2"},
+        ({"key": "ranked", "label": "Keywords the page ranks for", "user": kw["ranked"]["user"],
+          "competitor": kw["ranked"]["competitor"], "meaning": "Google searches (top 100) where each page shows, "
+          "from DataForSEO", "status": gap(kw["ranked"]["user"], kw["ranked"]["competitor"])}
+         if kw and kw.get("available") else
+         {"key": "ranked", "label": "Keywords the page ranks for", "user": None, "competitor": None,
+          "meaning": (kw or {}).get("note") or "From DataForSEO ranked-keywords data", "status": "Not available"}),
         {"key": "basics", "label": "Keyword in title / H1 / meta",
          "user": f"{_yn(um['in_title'])} / {_yn(um['in_h1'])} / {_yn(um['in_meta'])}",
          "competitor": f"{_yn(cm['in_title'])} / {_yn(cm['in_h1'])} / {_yn(cm['in_meta'])}",
@@ -308,14 +317,47 @@ def overused_line(u: dict, c: dict) -> str:
     return f"The competitor has {nc} word{'s' if nc != 1 else ''} above the line: {top}."
 
 
-def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_at: str) -> dict:
+def keyword_section(kw_in: dict | None, pages: dict, rules: dict) -> tuple[dict, list[dict], dict | None]:
+    """Keyword payload, the gap rows, and coverage. kw_in: {"available", "user", "competitor" (rows), "fetched_at",
+    "cost", "note"} from the service, or None when keyword data wasn't requested."""
+    if not kw_in or not kw_in.get("available"):
+        note = (kw_in or {}).get("note") or "Keyword data was not pulled for this audit."
+        return {"available": False, "note": note}, [], None
+    ur, cr = kw_in["user"], kw_in["competitor"]
+    copies = {"user": gp.Copy(pages["user"].text), "competitor": gp.Copy(pages["competitor"].text)}
+    gaps = gp.find_gaps(ur, cr, copies["user"], rules)
+    cov = gp.coverage(ur, cr, copies, rules)
+    tabs = gp.tab_summary(gaps, rules)
+    data = {
+        "available": True,
+        "fetched_at": kw_in.get("fetched_at"),
+        "cost": kw_in.get("cost", 0.0),
+        "weak_rank": rules["keywords"]["weak_rank"],
+        "ranked": {"user": len(ur), "competitor": len(cr)},
+        "ranked_volume": {"user": sum(r.get("search_volume") or 0 for r in ur),
+                          "competitor": sum(r.get("search_volume") or 0 for r in cr)},
+        "mix": {"user": gp.length_mix(ur, rules), "competitor": gp.length_mix(cr, rules)},
+        "tabs": tabs,
+        "gaps": gaps[: rules["keywords"]["table_rows"]],
+        "gap_total": len(gaps),
+        "coverage": cov,
+        "top_ranked": {"user": ur[:10], "competitor": cr[:10]},
+    }
+    return data, gaps, cov
+
+
+def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_at: str,
+                 keywords: dict | None = None) -> dict:
     u = page_view(pages["user"].to_dict(), results["user"], rules)
     c = page_view(pages["competitor"].to_dict(), results["competitor"], rules)
     for v, p in ((u, pages["user"]), (c, pages["competitor"])):
         v["page"].pop("text", None)
         v["page"]["word_preview"] = p.text[:600]
-    su = score_page({"zipf": u["zipf"], "metrics": u["metrics"]}, {"zipf": c["zipf"], "metrics": c["metrics"]}, rules)
-    sc = score_page({"zipf": c["zipf"], "metrics": c["metrics"]}, {"zipf": u["zipf"], "metrics": u["metrics"]}, rules)
+    kw_data, gaps, cov = keyword_section(keywords, pages, rules)
+    su = score_page({"zipf": u["zipf"], "metrics": u["metrics"]}, {"zipf": c["zipf"], "metrics": c["metrics"]}, rules,
+                    coverage=cov["user"] if cov else None)
+    sc = score_page({"zipf": c["zipf"], "metrics": c["metrics"]}, {"zipf": u["zipf"], "metrics": u["metrics"]}, rules,
+                    coverage=cov["competitor"] if cov else None)
     kw = inputs["keyword"]
     cards = checks(u, c, rules)
     big, small = _ratio_text(u["metrics"]["words"], c["metrics"]["words"])
@@ -340,25 +382,28 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
                         f"{names.get(mc, mc)}), so word counts and phrases may not line up exactly. Check "
                         "\"View the text the app read\" at the bottom of the report.")
     return {
-        "version": 2,
+        "version": 3,
         "created_at": created_at,
         "inputs": inputs,
         "pages": {"user": u, "competitor": c},
         "scores": {"user": su, "competitor": sc},
         "verdict": verdict(u, c, su, sc, kw, rules),
-        "headline": headline(u, c, cards, rules),
+        "headline": headline(u, c, cards, rules,
+                             kw_data["tabs"]["all"] if kw_data["available"] else None),
         "checks": cards,
         "score_words": {"user": score_word(su["score"], rules), "competitor": score_word(sc["score"], rules)},
         "stats": stats,
-        "metrics_table": metric_rows(u, c, kw, rules),
+        "metrics_table": metric_rows(u, c, kw, rules, kw_data),
+        "actions": build_actions(u, c, gaps, kw, rules),
         "phrases_reading": phrases_reading(u, c, pages["user"].text, kw),
         "overused_line": overused_line(u, c),
         "warnings": warnings,
-        "keyword_data": {"available": False, "note": "Keyword gaps, phrase-length mix and actions arrive in Phase 2."},
+        "keyword_data": kw_data,
         "thresholds": {"alpha": rules["labels"]["alpha"], "r2": rules["labels"]["r2"], "density": rules["density"],
                        "overused": rules["overused"], "zipf": rules["zipf"],
                        "word_bank": rules["word_bank"]},
         "sentences": {"alpha": pl.ALPHA_SENTENCE, "r2": pl.R2_SENTENCE},
         "sources": ["Page fetch"] + (["DataForSEO page fetch"] if "dataforseo" in
-                                     {pages["user"].fetch_method, pages["competitor"].fetch_method} else []),
+                                     {pages["user"].fetch_method, pages["competitor"].fetch_method} else [])
+                   + (["DataForSEO Labs ranked keywords"] if kw_data["available"] else []),
     }

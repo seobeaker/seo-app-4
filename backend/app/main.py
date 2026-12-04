@@ -6,11 +6,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from .config import Settings, get_settings
 from .dataforseo import DataForSEOClient, DataForSEOError
 from .db import Database
+from .export import build_csv_zip, build_xlsx
 from .services import (AuditError, AuditRequest, AuditService, CredentialsIn, CredentialStore, MarketService,
                        RetryIn, RunPatch, TestIn, test_connection)
 
@@ -58,8 +59,11 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
     async def health(request: Request):
         st = request.app.state.creds.status()
         return {"ok": True, "mock": settings.dataforseo_mock, "credentials_set": st["password_set"],
-                "phase": 1, "fallback_page_usd": round(settings.price_content_parsing + settings.price_instant_pages, 5),
-                "read_via": request.app.state.audits.read_via()}
+                "phase": 2, "fallback_page_usd": round(settings.price_content_parsing + settings.price_instant_pages, 5),
+                "read_via": request.app.state.audits.read_via(), "keyword_data": settings.keyword_data,
+                "keywords_page_usd": round(settings.price_labs_task, 4),
+                "keywords_max_usd": round(2 * (settings.price_labs_task
+                                               + settings.ranked_keywords_limit * settings.price_labs_item), 4)}
 
     @app.get("/api/usage")
     async def usage(request: Request):
@@ -125,6 +129,29 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         if not run["report"]:
             raise HTTPException(409, "This audit has no report yet.")
         return run["report"]
+
+    def _export_run(request: Request, run_id: int) -> dict:
+        run = audits(request).public_run(run_id)
+        if not run["report"]:
+            raise HTTPException(409, "This audit has no report yet.")
+        return run
+
+    def _name(run: dict, ext: str) -> str:
+        slug = "".join(ch if ch.isalnum() else "-" for ch in run["keyword"].lower()).strip("-")[:40] or "audit"
+        return f"content-gap-{slug}-{run['id']}.{ext}"
+
+    @app.get("/api/runs/{run_id}/export.xlsx")
+    async def export_xlsx(run_id: int, request: Request):
+        run = _export_run(request, run_id)
+        return Response(build_xlsx(run),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{_name(run, "xlsx")}"'})
+
+    @app.get("/api/runs/{run_id}/export.csv")
+    async def export_csv(run_id: int, request: Request):
+        run = _export_run(request, run_id)
+        return Response(build_csv_zip(run), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{_name(run, "zip")}"'})
 
     @app.get("/api/runs/{run_id}/pages/{role}/text")
     async def page_text(run_id: int, role: str, request: Request):
