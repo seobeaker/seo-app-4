@@ -45,10 +45,18 @@ def gap_table(kd: dict, xlsx: bool = False) -> tuple[list[str], list[list]]:
         if on:
             ev = g.get("evidence") or {}
             row += [COVERAGE.get(g.get("coverage"), "-"), g.get("sim_user"), g.get("sim_comp"),
-                    (f'{ev.get("heading")}: ' if ev.get("heading") else "") + (ev.get("text") or ""),
+                    _join(ev.get("heading"), ev.get("text")),
                     names.get(g.get("topic"), ""), g.get("variant_of") or ""]
         rows.append(row)
     return GAP_HEADERS + (SEM_HEADERS if on else []), rows
+
+
+def _join(heading: str | None, text: str | None) -> str:
+    """Heading and text as one cell: "Heading: text", without doubling the heading's own punctuation."""
+    h, t = (heading or "").strip(), (text or "").strip()
+    if not h:
+        return t
+    return f"{h} {t}" if h[-1] in ".?!:" else f"{h}: {t}"
 
 
 def topic_rows(kd: dict) -> list[list]:

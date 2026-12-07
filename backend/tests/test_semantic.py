@@ -294,3 +294,9 @@ def test_calibration_finds_better_thresholds(tmp_path):
     got = read_labels([str(p)])
     assert [g["label"] for g in got] == ["thin", "missing"] and got[0]["you"] == 0.4
     assert "No labelled rows" in calib_report([], SEM)
+
+
+def test_export_joins_heading_and_text():
+    from app.export import _join
+    assert _join("Enjoy the security of super.", "When you're self-employed") == "Enjoy the security of super. When you're self-employed"
+    assert _join("How to pay", "Join today") == "How to pay: Join today" and _join("", "Text") == "Text"
