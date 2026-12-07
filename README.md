@@ -6,9 +6,12 @@ setup as seo-app-1 to seo-app-3.
 
 ![Report (sample pages)](docs/screenshot.png)
 
-**Status: Phase 2** (content analysis plus keyword data). Both pages' ranked keywords come from DataForSEO, with
-keyword gaps, search intent, difficulty, rule-based actions and Excel / CSV export. Phase 3 adds comparing two runs
-and tracking action status in the app.
+**Status: Phase 3a + 3b** (content analysis, keyword data and meaning matching). Both pages' ranked keywords come
+from DataForSEO, with keyword gaps, search intent, difficulty, rule-based actions and Excel / CSV export. Phase 3
+adds a small local model that compares keywords with page sections by meaning: "In your copy?" says Covered, Thin or
+Missing with the closest section as evidence, gaps are grouped into topics, and actions are written per topic. Next:
+sections the competitor has that you don't, and a "Fits this page?" check (3c, 3d). Comparing runs, tracking action
+status, cannibalisation and internal links are Phase 4.
 
 ## What it does
 
@@ -52,8 +55,10 @@ default instead, set `READ_PAGES_VIA=auto` in `.env`.
 | **Most-used phrases** | 2- and 3-word phrases that start and end with a real word ("add to cart", "wedding guest"). |
 | **Long phrases tied to the keyword** | Different 4-word phrases on the page that include a word from the keyword. |
 | **Keyword gaps** | Searches the competitor's page ranks for (top 100) where yours doesn't rank, or ranks below position 20 (`weak_rank` in `rules.toml`). "In your copy?" is Yes when the phrase is in your text, Partly when at least half of its main words are. |
-| **Recommended actions** | Gap searches grouped by the word they share ("Cover \"linen\" searches"), ranked by monthly searches / difficulty, plus fixed rules: thin copy, keyword over-use, keyword missing from the title, H1 or meta description. No AI: every number comes from the report. |
-| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, coverage 25 (how much of the top 100 searches either page ranks for, weighted by searches, appear in the page's copy), on-page basics 10. If keyword data isn't available, the score is worked out from the other 75. The score measures content, not ranking: a page that ranks lower (on links or authority) can still score higher. A title or meta description that couldn't be read is left out, not counted as missing. |
+| **In your copy? (meaning)** | Each gap keyword and each section of both pages (title, meta, headings, pieces of about 120 words) is turned into a vector by `all-MiniLM-L6-v2`, run locally. **Covered**: the exact phrase is on your page, or your closest section matches about as well as the competitor's. **Thin**: theirs matches clearly better. **Missing**: nothing on your page comes close. The closest section is shown as evidence. The cut-offs are **provisional** until calibrated ([docs/CALIBRATION.md](docs/CALIBRATION.md)). |
+| **Topics** | Gap keywords grouped by meaning (average-link clustering; a keyword that matches nothing stays on its own). Near-duplicates ("tax benefits of self employment / self-employment") are folded into one row and counted once. Each topic shows your coverage and the competitor's (0 to 100) and a gap score (0 to 100) from the competitor's lead, searches and relevance to your keyword. |
+| **Recommended actions** | With meaning matching: one action per topic, ranked by gap score, with the competitor's own heading for that topic as the suggested heading. Without it: gap searches grouped by the word they share ("Cover \"linen\" searches"), ranked by monthly searches / difficulty, plus fixed rules: thin copy, keyword over-use, keyword missing from the title, H1 or meta description. No AI: every number comes from the report. |
+| **Score (0 to 100, A to D)** | Writing pattern 25, content depth 25, keyword balance 15, coverage 25 (how much of the top 100 searches either page ranks for, weighted by searches, each page covers: Covered 1, Thin 0.5, Missing 0; word matching when meaning matching can't run), on-page basics 10. If keyword data isn't available, the score is worked out from the other 75. The score measures content, not ranking: a page that ranks lower (on links or authority) can still score higher. A title or meta description that couldn't be read is left out, not counted as missing. |
 
 These are rules of thumb from ordinary writing, **not Google ranking factors**. Zipf's law is a diagnostic
 lens. Every threshold, weight and label lives in [`backend/app/rules.toml`](backend/app/rules.toml), so you can
@@ -82,6 +87,19 @@ saved only in `./data/app.db` on your computer. `.env` works too (`cp .env.examp
 `DATAFORSEO_MOCK=true` in `.env` makes DataForSEO calls return built-in samples for free. In that mode pages are
 read with the normal fetch, so you can still try the app without spending.
 
+## Meaning matching (Phase 3)
+
+The first audit after installing downloads the model (`all-MiniLM-L6-v2`, about 90 MB) into `./data/models`; later
+audits reuse it, offline. It adds 1 to 3 seconds to an audit and costs nothing. Vectors are cached in the
+`embedding_cache` table, keyed by model, so the same keyword is never embedded twice and models never mix.
+If the model can't load, the report says so and falls back to word matching (Yes / Partly / No).
+
+`.env` options: `EMBEDDING_PROVIDER=local` (default), `openai` (with `OPENAI_API_KEY`, about $0.0004 an audit) or
+`off`. Markets in other languages use `paraphrase-multilingual-MiniLM-L12-v2` (about 220 MB).
+
+To tune the Covered / Thin / Missing cut-offs, use **Download labelling sheet** at the bottom of a report: see
+[docs/CALIBRATION.md](docs/CALIBRATION.md).
+
 ## 3. Cost and safety
 
 - An audit: about **$0.006** (two pages at about $0.003). The cost is shown before you run and the real cost,
@@ -95,7 +113,7 @@ read with the normal fetch, so you can still try the app without spending.
 Everything (audits, the text each page had when it was read, cache, saved login) is in `./data/app.db` inside
 the app folder. Back it up by copying that file while the app is stopped. To keep it in a synced folder, change
 the `./data:/data` line in `docker-compose.yml` to that folder, for example
-`~/Library/CloudStorage/OneDrive/seo-app-4-data:/data`. A "Download database" button comes in Phase 3.
+`~/Library/CloudStorage/OneDrive/seo-app-4-data:/data`. A "Download database" button comes in Phase 4.
 
 ## Development
 
@@ -103,7 +121,7 @@ the `./data:/data` line in `docker-compose.yml` to that folder, for example
 # backend (Python 3.12)
 cd backend && python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest                                    # 50 tests, no network
+pytest                                    # 66 tests, no network (a stand-in embedder replaces the model)
 uvicorn app.main:app --reload --port 8004
 
 # frontend (Node 22)

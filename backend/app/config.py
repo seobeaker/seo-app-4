@@ -54,6 +54,20 @@ class Settings(BaseSettings):
     # DataForSEO only when you choose it for a blocked page. Sample data mode always uses "auto".
     read_pages_via: str = "dataforseo"
 
+    # Meaning matching (Phase 3): "In your copy?" labels and topic clusters from text embeddings.
+    # local = a small model that runs on this computer through fastembed (ONNX, no PyTorch, no API cost; downloaded
+    # once, about 90 MB, into EMBEDDING_CACHE_DIR). openai = OpenAI's API (needs OPENAI_API_KEY; about $0.0004 an
+    # audit). hash = a word-overlap stand-in with no model, for tests only. off = word matching only (Phase 2).
+    # Vectors from different models are never mixed: the cache is keyed by model, so changing the model simply
+    # embeds again.
+    embedding_provider: str = "local"
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    # Used for markets whose language isn't English.
+    embedding_model_multilingual: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    embedding_cache_dir: str = ""          # empty = a "models" folder next to the database
+    openai_api_key: str = ""
+    openai_embedding_model: str = "text-embedding-3-small"
+
     # Page fetching
     fetch_timeout_seconds: float = 20.0
     fetch_max_bytes: int = 5_000_000

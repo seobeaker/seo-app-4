@@ -363,3 +363,29 @@ a.ghost { text-decoration: none; }
   .rail, .top, .rhead .row button, .placeholder { display: none !important; }
   .main { margin-left: 0; } .card { box-shadow: none; break-inside: avoid; }
 }
+
+/* Phase 3: meaning matching */
+.variants { font-size: 12px; color: var(--fg-3); font-weight: 400; margin-top: 2px; }
+td.mono { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+td.evidence { min-width: 260px; max-width: 420px; font-size: 13px; color: var(--fg-2); }
+td.evidence b { color: var(--fg); font-weight: 600; }
+.topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 14px; margin-top: 16px; }
+.topic { border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.topic.loose { border-style: dashed; }
+.topic h3 { margin: 0; font-size: 15px; }
+.ttop { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.gapscore { border-radius: 12px; padding: 6px 10px; text-align: center; min-width: 64px; display: flex; flex-direction: column; }
+.gapscore b { font-size: 20px; line-height: 1.1; } .gapscore span { font-size: 11px; }
+.gapscore.hi { background: var(--orange-soft); color: var(--orange-ink); }
+.gapscore.mid { background: var(--warn-soft); color: var(--warn); }
+.gapscore.lo { background: var(--blue-soft); color: var(--blue); }
+.covbars { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.covbars div { display: flex; align-items: center; gap: 8px; }
+.covbars span { width: 84px; color: var(--fg-2); }
+.covbars i { flex: 1; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.covbars em { display: block; height: 8px; border-radius: 4px; }
+.covbars em.you { background: var(--orange); } .covbars em.comp { background: var(--blue); }
+.covbars b { width: 28px; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.wchip.miss { outline: 1.5px solid var(--bad); outline-offset: -1.5px; }
+.tact { background: var(--surface-2); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.tact .pr { font-size: 12px; font-weight: 600; color: var(--orange-ink); } .tact .pr.muted { color: var(--fg-3); }

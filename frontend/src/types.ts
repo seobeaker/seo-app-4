@@ -140,6 +140,21 @@ export type Group = "short" | "medium" | "long";
 export interface GapRow {
   keyword: string; words: number; group: Group; search_volume: number | null; difficulty: number | null;
   intent: string | null; competitor_rank: number | null; user_rank: number | null; in_copy: "yes" | "partly" | "no";
+  /** Meaning matching (report version 4+, when it ran). */
+  coverage?: Coverage; sim_user?: number; sim_comp?: number; evidence?: Evidence | null; comp_evidence?: Evidence | null;
+  relevance?: number; exact?: boolean; variant_of?: string | null; topic?: number | null;
+}
+export type Coverage = "covered" | "thin" | "missing";
+export interface Evidence { kind: string; heading: string; text: string; similarity: number }
+export interface Topic {
+  id: number; label: string; keywords: string[]; primary_keywords: string[]; single: boolean; volume: number;
+  difficulty: [number, number] | null; user_coverage: number; competitor_coverage: number; relevance: number;
+  gap_score: number; status: Coverage; missing_keywords: string[]; suggested_heading: string;
+  heading_from_competitor: boolean; your_section: string | null;
+}
+export interface SemanticData {
+  available: boolean; note?: string; model?: string; provisional?: boolean;
+  thresholds?: Record<string, number>; counts?: Record<Coverage, number>; clusters?: Topic[];
 }
 export interface TabSummary { count: number; volume: number; intent_mix: { intent: string; share: number }[]; advice: string }
 export interface LengthMix { total: number; groups: Record<Group, { keywords: number; volume: number; share: number }> }
@@ -155,9 +170,11 @@ export interface KeywordData {
   tabs?: Record<"all" | Group, TabSummary>;
   gaps?: GapRow[];
   gap_total?: number;
-  coverage?: { keywords: number; user: number | null; competitor: number | null };
+  coverage?: { keywords: number; user: number | null; competitor: number | null; method?: string };
+  semantic?: SemanticData;
 }
 export interface Action {
   id: number; kind: string; priority: "High" | "Medium" | "Low"; title: string; detail: string;
   keywords: string[]; volume: number | null; difficulty: number | null;
+  topic?: number; heading?: string | null; gap_score?: number;
 }

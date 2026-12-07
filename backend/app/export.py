@@ -20,6 +20,42 @@ STATUS = {"Ahead": "ok", "Good": "ok", "On par": "warn", "Too rare": "warn", "Be
           "High": "bad", "Medium": "warn", "Low": "ok"}
 IN_COPY = {"yes": "Yes", "partly": "Partly", "no": "No"}
 GROUP = {"short": "Short (1-2 words)", "medium": "Medium (3 words)", "long": "Long (4+ words)"}
+COVERAGE = {"covered": "Covered", "thin": "Thin", "missing": "Missing"}
+STATUS.update({"Covered": "ok", "Thin": "warn", "Missing": "bad"})
+
+GAP_HEADERS = ["Keyword", "Group", "Searches/mo", "Difficulty (0-100)", "Competitor rank", "Your rank", "In your copy?",
+               "Search intent"]
+SEM_HEADERS = ["In your copy? (meaning)", "Match: you", "Match: competitor", "Closest section on your page", "Topic",
+               "Variant of"]
+TOPIC_HEADERS = ["Topic", "Keywords", "Searches/mo", "Your coverage (0-100)", "Competitor coverage (0-100)",
+                 "Gap score (0-100)", "Status", "Suggested heading", "Missing keywords"]
+
+
+def gap_table(kd: dict, xlsx: bool = False) -> tuple[list[str], list[list]]:
+    """Keyword gap headers and rows; meaning-matching columns are added when the report has them (Phase 3)."""
+    sem = kd.get("semantic") or {}
+    on = bool(sem.get("available"))
+    names = {t["id"]: t["label"] for t in sem.get("clusters") or []}
+    rows = []
+    for g in kd.get("gaps") or []:
+        num = (lambda v: v) if xlsx else _val
+        row = [g["keyword"], GROUP[g["group"]], num(g["search_volume"]), num(g["difficulty"]), num(g["competitor_rank"]),
+               g["user_rank"] if g["user_rank"] is not None else "Not ranking", IN_COPY[g["in_copy"]],
+               ((g["intent"] or "").capitalize() or "-") if xlsx else (g["intent"] or "")]
+        if on:
+            ev = g.get("evidence") or {}
+            row += [COVERAGE.get(g.get("coverage"), "-"), g.get("sim_user"), g.get("sim_comp"),
+                    (f'{ev.get("heading")}: ' if ev.get("heading") else "") + (ev.get("text") or ""),
+                    names.get(g.get("topic"), ""), g.get("variant_of") or ""]
+        rows.append(row)
+    return GAP_HEADERS + (SEM_HEADERS if on else []), rows
+
+
+def topic_rows(kd: dict) -> list[list]:
+    sem = kd.get("semantic") or {}
+    return [[t["label"], ", ".join(t["keywords"]), t["volume"], t["user_coverage"], t["competitor_coverage"],
+             t["gap_score"], COVERAGE[t["status"]], t["suggested_heading"], ", ".join(t["missing_keywords"])]
+            for t in sem.get("clusters") or []] if sem.get("available") else []
 
 
 def _status_fill(v: str) -> PatternFill | None:
@@ -109,14 +145,20 @@ def build_xlsx(run: dict) -> bytes:
 
     # Keyword gaps
     ws = wb.create_sheet("Keyword Gaps")
-    gaps = kd.get("gaps") or []
-    rows = [[g["keyword"], GROUP[g["group"]], g["search_volume"], g["difficulty"], g["competitor_rank"],
-             g["user_rank"] if g["user_rank"] is not None else "Not ranking", IN_COPY[g["in_copy"]],
-             (g["intent"] or "").capitalize() or "-"] for g in gaps]
-    _table(ws, ["Keyword", "Group", "Searches/mo", "Difficulty (0-100)", "Competitor rank", "Your rank",
-                "In your copy?", "Search intent"], rows, [44, 18, 14, 18, 16, 14, 14, 16])
+    headers, rows = gap_table(kd, xlsx=True)
+    _table(ws, headers, rows, [44, 18, 14, 18, 16, 14, 14, 16, 20, 12, 16, 70, 34, 30][: len(headers)],
+           status_col=9 if len(headers) > len(GAP_HEADERS) else None)
     if not kd.get("available"):
         ws["A2"] = kd.get("note") or "Keyword data was not available for this audit."
+
+    # Topics (Phase 3 meaning matching)
+    trows = topic_rows(kd)
+    if trows:
+        ws = wb.create_sheet("Topics")
+        _table(ws, TOPIC_HEADERS, trows, [36, 70, 14, 16, 18, 14, 12, 40, 50], status_col=7)
+        for row in ws.iter_rows(min_row=2, max_col=9):
+            for cell in row:
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
 
     # Phrases
     ws = wb.create_sheet("Phrases")
@@ -188,6 +230,16 @@ def build_xlsx(run: dict) -> bytes:
         ("Keyword gaps", f"Keywords the competitor's page ranks for (top 100) where your page doesn't rank or ranks "
                          f"below position {kd.get('weak_rank', 20)}. Short = 1 to 2 words, Medium = 3, Long = 4+."),
         ("In your copy?", "Yes: the phrase is in your text. Partly: at least half of its main words are. No: neither."),
+        *([("In your copy? (meaning)",
+            "Each keyword and each section of both pages is turned into a vector by "
+            f"{(kd.get('semantic') or {}).get('model')}; the match is the cosine similarity with the closest section. "
+            "Covered: the phrase is on your page or you match about as well as the competitor. Thin: the competitor "
+            "matches clearly better. Missing: nothing on your page comes close. The coverage score uses these labels. "
+            + ("Thresholds are provisional until calibrated." if (kd.get("semantic") or {}).get("provisional") else "")),
+           ("Topics", "Gap keywords grouped by meaning (average-link clustering). Near-duplicates are folded under the "
+                      "bigger keyword. Gap score (0 to 100) weighs the competitor's coverage lead, searches and "
+                      "relevance to the target keyword. Suggested headings are the competitor's own heading.")]
+          if (kd.get("semantic") or {}).get("available") else []),
         ("Difficulty", "DataForSEO keyword difficulty, 0 (easy) to 100 (hard)."),
         ("Search intent", "What the searcher wants: informational (learn), commercial (compare), transactional (buy), "
                           "navigational (a specific site)."),
@@ -216,14 +268,14 @@ def _csv(headers: list[str], rows: list[list]) -> bytes:
 def build_csv_zip(run: dict) -> bytes:
     rep = run["report"]
     kd = rep.get("keyword_data") or {}
-    gaps = [[g["keyword"], GROUP[g["group"]], _val(g["search_volume"]), _val(g["difficulty"]), _val(g["competitor_rank"]),
-             g["user_rank"] if g["user_rank"] is not None else "Not ranking", IN_COPY[g["in_copy"]], g["intent"] or ""]
-            for g in kd.get("gaps") or []]
+    gap_headers, gaps = gap_table(kd)
+    trows = topic_rows(kd)
     metrics = [[m["label"], _val(m["user"]), _val(m["competitor"]), m["meaning"], m["status"]]
                for m in rep["metrics_table"]]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("keyword-gaps.csv", _csv(["Keyword", "Group", "Searches/mo", "Difficulty (0-100)",
-                                              "Competitor rank", "Your rank", "In your copy?", "Search intent"], gaps))
+        z.writestr("keyword-gaps.csv", _csv(gap_headers, gaps))
+        if trows:
+            z.writestr("topics.csv", _csv(TOPIC_HEADERS, trows))
         z.writestr("metrics.csv", _csv(["What we checked", "You", "Competitor", "What it means", "Status"], metrics))
     return buf.getvalue()

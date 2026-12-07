@@ -154,7 +154,7 @@ def test_excel_and_csv_export(client):
     r = client.get(f"/api/runs/{run_id}/export.xlsx")
     assert r.status_code == 200 and "content-gap-midi-dress" in r.headers["content-disposition"]
     wb = load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Summary", "Metrics", "Keyword Gaps", "Phrases", "Over-used words", "Actions",
+    assert wb.sheetnames == ["Summary", "Metrics", "Keyword Gaps", "Topics", "Phrases", "Over-used words", "Actions",
                              "Vocabulary", "Method and notes"]
     gaps = wb["Keyword Gaps"]
     assert [c.value for c in gaps[1]][:3] == ["Keyword", "Group", "Searches/mo"]
@@ -162,6 +162,6 @@ def test_excel_and_csv_export(client):
     assert wb["Actions"].data_validations.dataValidation[0].formula1 == '"To do,Doing,Done"'
     assert wb["Vocabulary"]._charts
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run_id}/export.csv").content))
-    assert sorted(z.namelist()) == ["keyword-gaps.csv", "metrics.csv"]
+    assert sorted(z.namelist()) == ["keyword-gaps.csv", "metrics.csv", "topics.csv"]
     assert z.read("keyword-gaps.csv").decode("utf-8-sig").startswith("Keyword,Group,Searches/mo")
     assert client.app.state.db.spend_total() == calls_before  # export never calls DataForSEO

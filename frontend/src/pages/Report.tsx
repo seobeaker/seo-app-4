@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Doc, Download, Info, Refresh } from "../components/Icons";
-import { ActionCards, GapTabs, LengthMixBars } from "../components/KeywordParts";
+import { ActionCards, GapTabs, LengthMixBars, TopicClusters } from "../components/KeywordParts";
 import { CheckCards, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
@@ -233,9 +233,18 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         <section className="card">
           <div className="tbar"><div><h2>Keyword gaps: the competitor ranks for them, you don't</h2>
             <p className="small">{nf(kd.gap_total)} searches the competitor's page ranks for where yours doesn't, worth {nf(kd.tabs?.all.volume)} searches a month.
-              {kd.coverage?.user != null && ` Your copy covers ${Math.round(100 * kd.coverage.user)}% of the top searches either page ranks for (by searches), against ${Math.round(100 * (kd.coverage.competitor ?? 0))}% for the competitor.`}</p></div></div>
+              {kd.coverage?.user != null && ` Your copy covers ${Math.round(100 * kd.coverage.user)}% of the top searches either page ranks for (by searches${kd.coverage.method === "meaning" ? ", matched by meaning" : ""}), against ${Math.round(100 * (kd.coverage.competitor ?? 0))}% for the competitor.`}</p></div></div>
           <GapTabs kd={kd} />
         </section>
+        {kd.semantic?.available && (
+          <section className="card pad">
+            <h2>Topics the competitor covers</h2>
+            <p className="small">Gap searches grouped by meaning and named after their biggest search. Bars show how well each page covers
+              the topic (0 to 100). The gap score weighs the competitor's lead, monthly searches and how close the topic is to
+              "{report.inputs.keyword}". Keywords outlined in red are missing from your page.</p>
+            <TopicClusters kd={kd} actions={report.actions ?? []} />
+          </section>
+        )}
       </> : (
         <section className="card pad placeholder">
           <h2>Keyword gaps</h2>
@@ -259,8 +268,9 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
       {report.actions && (
         <section className="card pad">
           <h2>Recommended actions</h2>
-          <p className="small">Worked out by fixed rules from the numbers in this report, most valuable first. Groups of gap searches are
-            ranked by monthly searches divided by difficulty.</p>
+          <p className="small">Worked out by fixed rules from the numbers in this report, most valuable first. {kd.semantic?.available
+            ? "Topics are ranked by gap score; suggested headings are the competitor's own heading for that topic."
+            : "Groups of gap searches are ranked by monthly searches divided by difficulty."}</p>
           <ActionCards actions={report.actions} />
         </section>
       )}
@@ -281,6 +291,11 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
           <li><b>Keyword data:</b><span>{kd.available
             ? <>DataForSEO Labs ranked keywords (organic, top 100) for both page URLs, pulled {fmtTime(kd.fetched_at)}. Keyword data cost {usd(kd.cost ?? 0, 4)}.</>
             : kd.note ?? "not pulled for this audit."}</span></li>
+          {kd.available && kd.semantic && <li><b>Meaning:</b><span>{kd.semantic.available
+            ? <>keywords and page sections compared by {kd.semantic.model}{kd.semantic.model?.startsWith("openai/") ? " (OpenAI API)." : " on this computer (no API cost)."}
+              {kd.semantic.provisional ? " Cut-offs are provisional until calibrated. " : " "}
+              <a className="link" href={`/api/runs/${run.id}/labelling.csv`} download>Download labelling sheet</a> to check the labels.</>
+            : kd.semantic.note}</span></li>}
         </ul>
         <p className="small">Report saved {fmtDate(report.created_at)}. Reopening it uses the saved data only: nothing is fetched again.</p>
       </footer>

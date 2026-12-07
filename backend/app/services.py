@@ -1,6 +1,7 @@
 """Business logic: saved credentials, the markets list, and running an audit (fetch, extract, analyse, save)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import fields
 from datetime import datetime, timedelta
@@ -21,6 +22,8 @@ from .db import Database, utcnow
 from .rules import get_rules
 from .keywords import enrich, ranked_estimate, ranked_keywords
 from .scoring.report import build_report
+from .analyzers import semantic as semantic_mod
+from .core.embed import EmbeddingError, make_embedder
 
 log = logging.getLogger(__name__)
 
@@ -369,12 +372,77 @@ class AuditService:
         self.db.update_run(run_id, status="running",
                            progress={"step": "Getting the searches each page ranks for", "pct": 90})
         keywords = await self._keywords(run_id, run)
-        report = build_report(run["inputs"], page_objs, results, rules, run["created_at"], keywords)
+        semantic = None
+        if keywords.get("available"):
+            self.db.update_run(run_id, status="running",
+                               progress={"step": "Matching keywords to page sections by meaning", "pct": 95})
+            semantic = await self.semantic(run, page_objs, keywords, rules)
+        report = build_report(run["inputs"], page_objs, results, rules, run["created_at"], keywords, semantic)
         report["actual_cost"] = round(self.db.get_run(run_id)["actual_cost"], 5)
         scores = {role: {"score": report["scores"][role]["score"], "grade": report["scores"][role]["grade"]}
                   for role in ROLES}
         self.db.update_run(run_id, status="done", scores=scores, report=report,
                            progress={"step": "Done", "pct": 100})
+
+    async def semantic(self, run: dict, page_objs: dict, keywords: dict, rules: dict) -> dict:
+        """Meaning matching (Phase 3). Never raises: if the model can't run, the report keeps word matching."""
+        try:
+            emb = make_embedder(self.s, self.db, run["inputs"].get("language_code") or "en")
+            if emb is None:
+                return {"available": False, "note": "Meaning matching is switched off (EMBEDDING_PROVIDER=off)."}
+            return await asyncio.to_thread(semantic_mod.analyze, page_objs, keywords["user"], keywords["competitor"],
+                                           run["keyword"], emb, rules)
+        except EmbeddingError as e:
+            log.warning("meaning matching failed for run %s: %s", run.get("id"), e)
+            return {"available": False, "note": f"Meaning matching could not run, so \"In your copy?\" uses word "
+                                                f"matching: {e}"}
+
+    def labelling_rows(self, run_id: int) -> list[dict]:
+        """Rows for the calibration sheet: every gap of a finished audit with its provisional label and evidence.
+        Works on audits saved before Phase 3 too: the saved page text and keyword rows are matched again here
+        (no DataForSEO call; the model runs locally)."""
+        run = self.db.get_run(run_id)
+        if not run:
+            raise AuditError("That audit was not found.", 404)
+        kd = (run.get("report") or {}).get("keyword_data") or {}
+        if run["status"] != "done" or not kd.get("available"):
+            raise AuditError("This audit has no keyword gaps to label.", 409)
+        pages = {role: page_from_snapshot(p) for role, p in self.db.pages(run_id).items()}
+        cache_user = self._cached_rows(run, "user")
+        cache_comp = self._cached_rows(run, "competitor")
+        if cache_user is None or cache_comp is None:
+            raise AuditError("The keyword data for this audit is no longer cached. Re-run it, then download the "
+                             "sheet from the new report.", 409)
+        emb = make_embedder(self.s, self.db, run["inputs"].get("language_code") or "en")
+        if emb is None:
+            raise AuditError("Meaning matching is switched off (EMBEDDING_PROVIDER=off).", 409)
+        try:
+            sem = semantic_mod.analyze(pages, cache_user, cache_comp, run["keyword"], emb, get_rules())
+        except EmbeddingError as e:
+            raise AuditError(str(e), 503) from None
+        gaps = {g["keyword"]: g for g in kd.get("gaps") or []}
+        out = []
+        for kw, r in sem["rows"].items():
+            g = gaps.get(kw, {})
+            ev, cev = r["evidence"] or {}, r["comp_evidence"] or {}
+            out.append({"keyword": kw, "searches": g.get("search_volume"), "competitor_rank": g.get("competitor_rank"),
+                        "app_label": r["coverage"], "exact_phrase": "yes" if r["exact"] else "no", "match_you": r["sim_user"], "match_competitor": r["sim_comp"],
+                        "your_section": ev.get("heading", ""), "your_text": ev.get("text", ""),
+                        "competitor_section": cev.get("heading", ""), "competitor_text": cev.get("text", ""),
+                        "variant_of": r["variant_of"] or "", "model": sem["model"]})
+        out.sort(key=lambda x: -(x["searches"] or 0))
+        return out
+
+    def _cached_rows(self, run: dict, role: str) -> list[dict] | None:
+        """Ranked-keyword rows for a page from the API cache (any age), without calling DataForSEO."""
+        from .keywords import EP_RANKED, page_target, parse_ranked
+        from .db import cache_key
+        url = self.db.pages(run["id"])[role]["url"]
+        task = {"target": page_target(url), "location_code": int(run["inputs"].get("location_code") or 2036),
+                "language_code": run["inputs"].get("language_code") or "en", "limit": self.s.ranked_keywords_limit,
+                "item_types": ["organic"], "order_by": ["keyword_data.keyword_info.search_volume,desc"]}
+        hit = self.db.cache_get(cache_key(EP_RANKED, [task]), ttl_days=3650)
+        return None if hit is None else parse_ranked(hit["response"].get("result") or [])
 
     async def _keywords(self, run_id: int, run: dict) -> dict:
         """Ranked keywords for both pages (cached for CACHE_TTL_DAYS, so retries and re-runs don't pay twice).

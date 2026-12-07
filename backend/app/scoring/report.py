@@ -317,9 +317,12 @@ def overused_line(u: dict, c: dict) -> str:
     return f"The competitor has {nc} word{'s' if nc != 1 else ''} above the line: {top}."
 
 
-def keyword_section(kw_in: dict | None, pages: dict, rules: dict) -> tuple[dict, list[dict], dict | None]:
+def keyword_section(kw_in: dict | None, pages: dict, rules: dict,
+                    semantic: dict | None = None) -> tuple[dict, list[dict], dict | None]:
     """Keyword payload, the gap rows, and coverage. kw_in: {"available", "user", "competitor" (rows), "fetched_at",
-    "cost", "note"} from the service, or None when keyword data wasn't requested."""
+    "cost", "note"} from the service, or None when keyword data wasn't requested. semantic: the meaning-matching
+    result (analyzers/semantic.py) or {"available": False, "note"}; when available its labels replace word matching
+    in the coverage points and its fields are added to each gap row."""
     if not kw_in or not kw_in.get("available"):
         note = (kw_in or {}).get("note") or "Keyword data was not pulled for this audit."
         return {"available": False, "note": note}, [], None
@@ -327,6 +330,14 @@ def keyword_section(kw_in: dict | None, pages: dict, rules: dict) -> tuple[dict,
     copies = {"user": gp.Copy(pages["user"].text), "competitor": gp.Copy(pages["competitor"].text)}
     gaps = gp.find_gaps(ur, cr, copies["user"], rules)
     cov = gp.coverage(ur, cr, copies, rules)
+    sem_block: dict = {"available": False, "note": (semantic or {}).get("note") or "Meaning matching was not run."}
+    if semantic and semantic.get("available"):
+        for g in gaps:
+            extra = semantic["rows"].get(g["keyword"])
+            if extra:
+                g.update(extra)
+        cov = {**semantic["coverage"], "words": cov}
+        sem_block = {kk: v for kk, v in semantic.items() if kk != "rows"}
     tabs = gp.tab_summary(gaps, rules)
     data = {
         "available": True,
@@ -341,19 +352,21 @@ def keyword_section(kw_in: dict | None, pages: dict, rules: dict) -> tuple[dict,
         "gaps": gaps[: rules["keywords"]["table_rows"]],
         "gap_total": len(gaps),
         "coverage": cov,
+        "semantic": sem_block,
         "top_ranked": {"user": ur[:10], "competitor": cr[:10]},
     }
     return data, gaps, cov
 
 
 def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_at: str,
-                 keywords: dict | None = None) -> dict:
+                 keywords: dict | None = None, semantic: dict | None = None) -> dict:
     u = page_view(pages["user"].to_dict(), results["user"], rules)
     c = page_view(pages["competitor"].to_dict(), results["competitor"], rules)
     for v, p in ((u, pages["user"]), (c, pages["competitor"])):
         v["page"].pop("text", None)
         v["page"]["word_preview"] = p.text[:600]
-    kw_data, gaps, cov = keyword_section(keywords, pages, rules)
+    kw_data, gaps, cov = keyword_section(keywords, pages, rules, semantic)
+    sem = kw_data.get("semantic") or {}
     su = score_page({"zipf": u["zipf"], "metrics": u["metrics"]}, {"zipf": c["zipf"], "metrics": c["metrics"]}, rules,
                     coverage=cov["user"] if cov else None)
     sc = score_page({"zipf": c["zipf"], "metrics": c["metrics"]}, {"zipf": u["zipf"], "metrics": u["metrics"]}, rules,
@@ -382,7 +395,7 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
                         f"{names.get(mc, mc)}), so word counts and phrases may not line up exactly. Check "
                         "\"View the text the app read\" at the bottom of the report.")
     return {
-        "version": 3,
+        "version": 4,
         "created_at": created_at,
         "inputs": inputs,
         "pages": {"user": u, "competitor": c},
@@ -394,7 +407,7 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
         "score_words": {"user": score_word(su["score"], rules), "competitor": score_word(sc["score"], rules)},
         "stats": stats,
         "metrics_table": metric_rows(u, c, kw, rules, kw_data),
-        "actions": build_actions(u, c, gaps, kw, rules),
+        "actions": build_actions(u, c, gaps, kw, rules, sem.get("clusters") if sem.get("available") else None),
         "phrases_reading": phrases_reading(u, c, pages["user"].text, kw),
         "overused_line": overused_line(u, c),
         "warnings": warnings,
@@ -405,5 +418,7 @@ def build_report(inputs: dict, pages: dict, results: dict, rules: dict, created_
         "sentences": {"alpha": pl.ALPHA_SENTENCE, "r2": pl.R2_SENTENCE},
         "sources": ["Page fetch"] + (["DataForSEO page fetch"] if "dataforseo" in
                                      {pages["user"].fetch_method, pages["competitor"].fetch_method} else [])
-                   + (["DataForSEO Labs ranked keywords"] if kw_data["available"] else []),
+                   + (["DataForSEO Labs ranked keywords"] if kw_data["available"] else [])
+                   + ([f"Meaning matching: {sem['model']} (thresholds "
+                       f"{'provisional' if sem.get('provisional') else 'calibrated'})"] if sem.get("available") else []),
     }

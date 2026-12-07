@@ -153,6 +153,15 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         return Response(build_csv_zip(run), media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="{_name(run, "zip")}"'})
 
+    @app.get("/api/runs/{run_id}/labelling.csv")
+    async def labelling_csv(run_id: int, request: Request):
+        """Calibration sheet for the meaning-matching thresholds (see docs/CALIBRATION.md)."""
+        import asyncio
+        from .calibrate import sheet_csv
+        rows = await asyncio.to_thread(audits(request).labelling_rows, run_id)
+        return Response(sheet_csv(rows), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="labelling-audit-{run_id}.csv"'})
+
     @app.get("/api/runs/{run_id}/pages/{role}/text")
     async def page_text(run_id: int, role: str, request: Request):
         return audits(request).page_text(run_id, role)

@@ -107,6 +107,25 @@ short = "Hard to win: short searches need site authority and a strong category p
 medium = "Best balance: add a section to this page, or a landing page for a group of them."
 long = "Quickest wins: answer them in copy blocks or short Q&A on this page."
 
+[semantic]
+# Meaning matching (Phase 3). Similarities are cosine scores between a keyword and the closest section of a page,
+# from the embedding model in .env. PROVISIONAL: set before calibration on hand-labelled rows (see
+# docs/CALIBRATION.md). The numbers belong to one model; re-calibrate after changing EMBEDDING_MODEL.
+provisional = true
+missing_below = 0.35           # Missing: your best section matches the keyword less than this
+covered_margin = 0.07          # Covered: your best match is within this of the competitor's best match ...
+covered_at = 0.70              # ... or at least this high, whatever the competitor scores
+section_words = 120            # sections are cut into pieces of about this many words (the model reads ~200)
+max_sections = 250             # most page pieces embedded per page
+cluster_similarity = 0.70      # topic clusters: average similarity needed to join a group
+duplicate_similarity = 0.93    # near-duplicate keywords (folded into one row) at or above this similarity
+# Gap score (0 to 100) = competitor's coverage lead x (demand_floor + rest x searches share)
+#                        x (relevance_floor + rest x relevance to the target keyword)
+demand_floor = 0.5
+relevance_floor = 0.4
+relevance_low = 0.2            # similarity to the target keyword mapped to 0 ...
+relevance_high = 0.8           # ... and to 1
+
 [actions]
 max_cluster_actions = 5        # most "Cover ..." actions built from groups of gap keywords
 min_cluster_volume = 0         # skip groups with fewer monthly searches than this

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { nf } from "../lib/format";
-import type { Action, GapRow, Group, KeywordData, Role } from "../types";
+import type { Action, Coverage, GapRow, Group, KeywordData, Role, Topic } from "../types";
 import { ROLE_NAME } from "./ReportParts";
 
 const GROUPS: Group[] = ["short", "medium", "long"];
@@ -9,6 +9,9 @@ const TAB_NAME: Record<"all" | Group, string> = { all: "All", short: "Short (1-2
 const IN_COPY = { yes: "Yes", partly: "Partly", no: "No" } as const;
 const IN_COPY_CLS = { yes: "ok", partly: "warn", no: "bad" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const COVERAGE: Record<Coverage, string> = { covered: "Covered", thin: "Thin", missing: "Missing" };
+const COVERAGE_CLS: Record<Coverage, string> = { covered: "ok", thin: "warn", missing: "bad" };
+const sim = (v: number | undefined) => (v == null ? "–" : v.toFixed(2));
 
 /** Stacked bars: how each page's ranked keywords split into Short / Medium / Long. */
 export function LengthMixBars({ kd }: { kd: KeywordData }) {
@@ -51,7 +54,13 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
   const [tab, setTab] = useState<"all" | Group>("all");
   const [shown, setShown] = useState(PAGE);
   const tabs = kd.tabs!;
-  const rows: GapRow[] = (kd.gaps ?? []).filter((g) => tab === "all" || g.group === tab);
+  const meaning = !!kd.semantic?.available;
+  const all: GapRow[] = (kd.gaps ?? []).filter((g) => tab === "all" || g.group === tab);
+  // Near-duplicates (meaning matching) are folded under the bigger keyword.
+  const variants = new Map<string, string[]>();
+  for (const g of kd.gaps ?? []) if (g.variant_of) variants.set(g.variant_of, [...(variants.get(g.variant_of) ?? []), g.keyword]);
+  const rows = meaning ? all.filter((g) => !g.variant_of || !(kd.gaps ?? []).some((h) => h.keyword === g.variant_of && (tab === "all" || h.group === tab))) : all;
+  const folded = all.length - rows.length;
   const sum = tabs[tab];
   return (
     <>
@@ -66,22 +75,33 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
         {sum.count === 0 ? "No gaps in this group." : <>
           <b>{nf(sum.count)} gap{sum.count === 1 ? "" : "s"}</b> · {nf(sum.volume)} searches a month
           {sum.intent_mix.length > 0 && <> · {sum.intent_mix.map((m) => `${m.share}% ${m.intent}`).join(", ")}</>}
+          {folded > 0 && <> · {nf(folded)} near-duplicate{folded === 1 ? "" : "s"} folded into the row above them</>}
           <br />{sum.advice}
         </>}
       </div>
       {rows.length > 0 && (
         <div className="tw"><table>
           <thead><tr><th>Keyword</th><th>Group</th><th className="num">Searches/mo</th><th className="num">Difficulty</th>
-            <th className="num comp-h">Competitor rank</th><th className="num you-h">Your rank</th><th>In your copy?</th><th>Search intent</th></tr></thead>
+            <th className="num comp-h">Competitor rank</th><th className="num you-h">Your rank</th><th>In your copy?</th>
+            {meaning && <><th className="num" title="Similarity of the keyword with the closest section of each page (0 to 1)">Match: you / them</th><th>Closest section on your page</th></>}
+            <th>Search intent</th></tr></thead>
           <tbody>{rows.slice(0, shown).map((g) => (
             <tr key={g.keyword}>
-              <td className="kw">{g.keyword}</td>
+              <td className="kw">{g.keyword}
+                {variants.has(g.keyword) && <div className="variants" title={variants.get(g.keyword)!.join(", ")}>
+                  + {variants.get(g.keyword)!.join(", ")}</div>}</td>
               <td>{cap(g.group)}</td>
               <td className="num">{nf(g.search_volume)}</td>
               <td className="num"><Difficulty v={g.difficulty} /></td>
               <td className="num">{g.competitor_rank ?? "–"}</td>
               <td className="num">{g.user_rank ?? <span className="no">Not ranking</span>}</td>
-              <td><span className={`tag st-${IN_COPY_CLS[g.in_copy]}`}>{IN_COPY[g.in_copy]}</span></td>
+              <td>{meaning && g.coverage
+                ? <span className={`tag st-${COVERAGE_CLS[g.coverage]}`} title={g.exact ? "The exact phrase is on your page" : undefined}>{COVERAGE[g.coverage]}</span>
+                : <span className={`tag st-${IN_COPY_CLS[g.in_copy]}`}>{IN_COPY[g.in_copy]}</span>}</td>
+              {meaning && <>
+                <td className="num mono">{sim(g.sim_user)} / {sim(g.sim_comp)}</td>
+                <td className="evidence">{g.evidence ? <>{g.evidence.heading && <b>{g.evidence.heading} </b>}<span>{g.evidence.text}</span></> : "–"}</td>
+              </>}
               <td>{g.intent ? <span className={`tag it-${g.intent}`}>{cap(g.intent)}</span> : "–"}</td>
             </tr>
           ))}</tbody>
@@ -92,6 +112,9 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
           Difficulty is DataForSEO's 0 (easy) to 100 (hard) estimate. Search intent is what the searcher wants: informational (learn),
           commercial (compare), transactional (buy) or navigational (a particular site). A gap is a search the competitor's page ranks for
           in the top 100 where yours doesn't rank, or ranks below position {kd.weak_rank ?? 20}.
+          {meaning && <> In your copy? compares meaning, not just words: Covered = your closest section matches about as well as the
+            competitor's (or the exact phrase is there), Thin = theirs matches clearly better, Missing = nothing on your page comes close.
+            {kd.semantic?.provisional && " The cut-offs are provisional until they are calibrated on hand-labelled rows."}</>}
           {(kd.gap_total ?? 0) > (kd.gaps?.length ?? 0) && ` The report keeps the ${nf(kd.gaps?.length)} biggest of ${nf(kd.gap_total)} gaps.`}
         </span>
         {rows.length > shown && <button className="ghost" onClick={() => setShown(shown + 200)}>Show more ({nf(rows.length - shown)} left)</button>}
@@ -124,6 +147,57 @@ export function ActionCards({ actions }: { actions: Action[] }) {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Topic clusters (meaning matching): each topic with both pages' coverage, a gap score and its action. */
+export function TopicClusters({ kd, actions }: { kd: KeywordData; actions: Action[] }) {
+  const topics = kd.semantic?.clusters ?? [];
+  const groups = topics.filter((t) => !t.single);
+  const singles = topics.filter((t) => t.single);
+  const byTopic = new Map(actions.filter((a) => a.topic != null).map((a) => [a.topic!, a]));
+  if (topics.length === 0) return <p className="small">No gap keywords to group.</p>;
+  return (
+    <div className="topics">
+      {groups.map((t) => <TopicCard key={t.id} t={t} action={byTopic.get(t.id)} />)}
+      {singles.length > 0 && (
+        <div className="topic loose">
+          <h3>Not grouped ({nf(singles.length)})</h3>
+          <p className="small" style={{ margin: 0 }}>These match no topic closely enough, so they are not forced into one.</p>
+          <div className="wchips sm">{singles.map((t) => (
+            <span key={t.id} className="wchip" title={`Coverage ${t.user_coverage} vs ${t.competitor_coverage} · gap score ${t.gap_score}`}>
+              {t.label}<small>{nf(t.volume)}</small></span>))}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TopicCard({ t, action }: { t: Topic; action?: Action }) {
+  const d = t.difficulty;
+  const tone = t.gap_score >= 50 ? "hi" : t.gap_score >= 20 ? "mid" : "lo";
+  return (
+    <div className="topic">
+      <div className="ttop">
+        <div><h3>{cap(t.label)}</h3>
+          <div className="small" style={{ margin: 0 }}>{nf(t.keywords.length)} keyword{t.keywords.length === 1 ? "" : "s"} · {nf(t.volume)} searches/mo
+            {d ? ` · difficulty ${d[0] === d[1] ? d[0] : `${d[0]} to ${d[1]}`}` : ""}</div></div>
+        <div className={`gapscore ${tone}`} title="Gap score: the competitor's coverage lead, weighted by searches and relevance to your keyword">
+          <b>{t.gap_score}</b><span>gap score</span></div>
+      </div>
+      <div className="covbars">
+        <div><span>Your page</span><i><em className="you" style={{ width: `${t.user_coverage}%` }} /></i><b>{t.user_coverage}</b></div>
+        <div><span>Competitor</span><i><em className="comp" style={{ width: `${t.competitor_coverage}%` }} /></i><b>{t.competitor_coverage}</b></div>
+      </div>
+      <div className="wchips sm">{t.keywords.slice(0, 8).map((k) => (
+        <span key={k} className={`wchip${t.missing_keywords.includes(k) ? " miss" : ""}`}>{k}</span>))}
+        {t.keywords.length > 8 && <span className="small" style={{ margin: 0 }}>+{t.keywords.length - 8} more</span>}</div>
+      <div className="tact">
+        {action ? <><span className="pr">{action.priority} priority</span><b>{action.title}</b></>
+          : <><span className="pr muted">{t.status === "covered" ? "No new section needed" : "Below the top actions"}</span>
+            <b>{t.status === "covered" ? "Your page covers this about as well as the competitor." : `Suggested heading: "${t.suggested_heading}"`}</b></>}
+      </div>
     </div>
   );
 }
