@@ -80,25 +80,25 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
         </>}
       </div>
       {rows.length > 0 && (
-        <div className="tw"><table>
-          <thead><tr><th>Keyword</th><th>Group</th><th className="num">Searches/mo</th><th className="num">Difficulty</th>
-            <th className="num comp-h">Competitor rank</th><th className="num you-h">Your rank</th><th>In your copy?</th>
+        <div className="tw"><table className="gaps">
+          <thead><tr><th>Keyword</th><th className="num">Searches/mo</th><th className="num">Difficulty</th>
+            <th className="num" title="Competitor's rank / your rank (– = not ranking in the top 100)"><span className="comp-t">Rank: competitor</span> / <span className="you-t">you</span></th>
+            <th>In your copy?</th>
             {meaning && <th className="num" title="Similarity of the keyword with the closest section of each page (0 to 1)">Match: you / them</th>}
-            <th>Search intent</th></tr></thead>
+            <th>Intent</th></tr></thead>
           <tbody>{rows.slice(0, shown).map((g) => (
             <tr key={g.keyword}>
               <td className="kw">{g.keyword}
-                {variants.has(g.keyword) && <div className="variants" title={variants.get(g.keyword)!.join(", ")}>
-                  + {variants.get(g.keyword)!.join(", ")}</div>}
+                {(tab === "all" || variants.has(g.keyword)) && <div className="variants" title={variants.get(g.keyword)?.join(", ")}>
+                  {tab === "all" && cap(g.group)}{tab === "all" && variants.has(g.keyword) && " · "}
+                  {variants.has(g.keyword) && `+ ${variants.get(g.keyword)!.join(", ")}`}</div>}
                 {meaning && g.evidence && (
                   <div className="evidence" title={`${g.evidence.heading ? g.evidence.heading + ": " : ""}${g.evidence.text}`}>
                     <span className="lbl">Closest on your page:</span> {g.evidence.heading && <b>{g.evidence.heading}</b>} {g.evidence.text}
                   </div>)}</td>
-              <td>{cap(g.group)}</td>
               <td className="num">{nf(g.search_volume)}</td>
               <td className="num"><Difficulty v={g.difficulty} /></td>
-              <td className="num">{g.competitor_rank ?? "–"}</td>
-              <td className="num">{g.user_rank ?? <span className="no">Not ranking</span>}</td>
+              <td className="num">{g.competitor_rank ?? "–"} / {g.user_rank ?? <span className="no" title="Not ranking in the top 100">–</span>}</td>
               <td>{meaning && g.coverage
                 ? <span className={`tag st-${COVERAGE_CLS[g.coverage]}`} title={g.exact ? "The exact phrase is on your page" : undefined}>{COVERAGE[g.coverage]}</span>
                 : <span className={`tag st-${IN_COPY_CLS[g.in_copy]}`}>{IN_COPY[g.in_copy]}</span>}</td>
@@ -112,7 +112,7 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
         <span>
           Difficulty is DataForSEO's 0 (easy) to 100 (hard) estimate. Search intent is what the searcher wants: informational (learn),
           commercial (compare), transactional (buy) or navigational (a particular site). A gap is a search the competitor's page ranks for
-          in the top 100 where yours doesn't rank, or ranks below position {kd.weak_rank ?? 20}.
+          in the top 100 where yours doesn't rank, or ranks below position {kd.weak_rank ?? 20}. Rank – = not in the top 100.
           {meaning && <> In your copy? compares meaning, not just words: Covered = your closest section matches about as well as the
             competitor's (or the exact phrase is there), Thin = theirs matches clearly better, Missing = nothing on your page comes close.
             {kd.semantic?.provisional && " The cut-offs are provisional until they are calibrated on hand-labelled rows."}</>}

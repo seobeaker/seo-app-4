@@ -391,3 +391,7 @@ td.kw .evidence b { color: var(--fg); font-weight: 600; }
 .wchip.miss { outline: 1.5px solid var(--bad); outline-offset: -1.5px; }
 .tact { background: var(--surface-2); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .tact .pr { font-size: 12px; font-weight: 600; color: var(--orange-ink); } .tact .pr.muted { color: var(--fg-3); }
+table.gaps td { padding: 10px 10px; }
+table.gaps th { padding-left: 10px; padding-right: 10px; white-space: normal; }
+table.gaps td.kw { white-space: normal; min-width: 240px; max-width: 420px; }
+table.gaps .comp-t { color: var(--blue); } table.gaps .you-t { color: var(--orange-ink); }
