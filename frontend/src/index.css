@@ -424,3 +424,15 @@ table.gaps .comp-t { color: var(--blue); } table.gaps .you-t { color: var(--oran
 @media (max-width: 600px) { .rep { grid-template-columns: 1fr; } }
 table.lmixt th.grp { text-align: center; border-bottom: 1px solid var(--line); }
 table.lmixt th, table.lmixt td { padding-left: 12px; padding-right: 12px; }
+
+/* One comparison table (verdict cards merged in) */
+table.cmp td, table.cmp th { padding: 12px 14px; }
+table.cmp tr.grp th { background: none; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--fg-3); padding-top: 20px; padding-bottom: 6px; text-align: left; border-bottom: 0; }
+table.cmp td.kw { min-width: 200px; max-width: 280px; white-space: normal; }
+table.cmp td.kw > span { cursor: help; }
+table.cmp td.you-v { color: var(--orange-ink); font-weight: 600; } table.cmp td.comp-v { color: var(--blue); font-weight: 600; }
+table.cmp td.todo { min-width: 260px; max-width: 460px; line-height: 1.45; }
+table.cmp td.todo.none { color: var(--fg-3); }
+table.cmp .info { margin-left: 6px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); background: none;
+  color: var(--fg-3); font-size: 11px; line-height: 1; padding: 0; cursor: help; vertical-align: 1px; }

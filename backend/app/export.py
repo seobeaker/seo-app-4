@@ -16,7 +16,7 @@ WHITE_BOLD = Font(bold=True, color="FFFFFF")
 ORANGE, BLUE = "FF6B4A", "2F7CF0"
 FILLS = {"ok": PatternFill("solid", fgColor="E5F6EE"), "warn": PatternFill("solid", fgColor="FDF4DD"),
          "bad": PatternFill("solid", fgColor="FBE9E9")}
-STATUS = {"Ahead": "ok", "Good": "ok", "On par": "warn", "Too rare": "warn", "Behind": "bad", "Too often": "bad",
+STATUS = {"Ahead": "ok", "Good": "ok", "Quick fix": "warn", "Too rare": "warn", "Behind": "bad", "Too often": "bad",
           "High": "bad", "Medium": "warn", "Low": "ok"}
 IN_COPY = {"yes": "Yes", "partly": "Partly", "no": "No"}
 GROUP = {"short": "Short (1-2 words)", "medium": "Medium (3 words)", "long": "Long (4+ words)"}
@@ -33,6 +33,16 @@ TOPIC_HEADERS = ["Topic", "Keywords", "Searches/mo", "Your coverage (0-100)", "C
 SECTION_HEADERS = ["Competitor heading", "Words", "What it says", "Best match on your page (0-1)",
                    "Closest section on your page", "Gap keywords under it", "Searches/mo"]
 REPEAT_HEADERS = ["Similarity (0-1)", "Section A", "Section B"]
+
+
+METRIC_HEADERS = ["Group", "What we checked", "You", "Competitor", "Status", "What to do", "What it measures"]
+METRIC_GROUP = {"length": "Length and depth", "reading": "How it reads", "keyword": "Keyword and basics"}
+
+
+def metric_sheet_rows(rep: dict) -> list[list]:
+    """The comparison table as rows; reports saved before the grouped table have no group or advice."""
+    return [[METRIC_GROUP.get(m.get("group"), ""), m["label"], _val(m["user"]), _val(m["competitor"]), m["status"],
+             m.get("do") or "", m["meaning"]] for m in rep["metrics_table"]]
 
 
 def gap_table(kd: dict, xlsx: bool = False) -> tuple[list[str], list[list]]:
@@ -168,14 +178,17 @@ def build_xlsx(run: dict) -> bytes:
 
     # Metrics
     ws = wb.create_sheet("Metrics")
-    rows = [[m["label"], _val(m["user"]), _val(m["competitor"]), m["meaning"], m["status"]] for m in rep["metrics_table"]]
-    rows += [["Zipf slope (alpha)", _val(u["zipf"]["alpha"]), _val(c["zipf"]["alpha"]),
-              "How fast word counts fall from the most-used word down (natural about 0.8 to 1.2)", ""],
-             ["Zipf fit (R squared)", _val(u["zipf"]["r2"]), _val(c["zipf"]["r2"]),
-              "How closely the page follows that pattern (natural 0.90 and above)", ""]]
-    _table(ws, ["What we checked", "You", "Competitor", "What it means", "Status"], rows, [34, 16, 16, 70, 14],
+    rows = metric_sheet_rows(rep)
+    rows += [["How it reads", "Zipf slope (alpha)", _val(u["zipf"]["alpha"]), _val(c["zipf"]["alpha"]), "", "",
+              "How fast word counts fall from the most-used word down (natural about 0.8 to 1.2)"],
+             ["How it reads", "Zipf fit (R squared)", _val(u["zipf"]["r2"]), _val(c["zipf"]["r2"]), "", "",
+              "How closely the page follows that pattern (natural 0.90 and above)"]]
+    _table(ws, METRIC_HEADERS, rows, [18, 34, 16, 16, 14, 60, 70],
            status_col=5)
-    ws["B1"].fill, ws["C1"].fill = PatternFill("solid", fgColor=ORANGE), PatternFill("solid", fgColor=BLUE)
+    ws["C1"].fill, ws["D1"].fill = PatternFill("solid", fgColor=ORANGE), PatternFill("solid", fgColor=BLUE)
+    for row in ws.iter_rows(min_row=2, max_col=7):
+        for cell in row:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
 
     # Keyword gaps
     ws = wb.create_sheet("Keyword Gaps")
@@ -332,8 +345,7 @@ def build_csv_zip(run: dict) -> bytes:
     kd = rep.get("keyword_data") or {}
     gap_headers, gaps = gap_table(kd)
     trows = topic_rows(kd)
-    metrics = [[m["label"], _val(m["user"]), _val(m["competitor"]), m["meaning"], m["status"]]
-               for m in rep["metrics_table"]]
+    metrics = metric_sheet_rows(rep)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("keyword-gaps.csv", _csv(gap_headers, gaps))
@@ -344,5 +356,5 @@ def build_csv_zip(run: dict) -> bytes:
             z.writestr("missing-sections.csv", _csv(SECTION_HEADERS, miss))
         if reps:
             z.writestr("repeated-sections.csv", _csv(REPEAT_HEADERS, reps))
-        z.writestr("metrics.csv", _csv(["What we checked", "You", "Competitor", "What it means", "Status"], metrics))
+        z.writestr("metrics.csv", _csv(METRIC_HEADERS, metrics))
     return buf.getvalue()

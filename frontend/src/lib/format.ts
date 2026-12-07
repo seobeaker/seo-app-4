@@ -50,8 +50,8 @@ export const methodLabel: Record<string, string> = {
 /** Colour for a status pill. Plain words (Ahead / On par / Behind ...) plus the older ones in saved reports. */
 export function statusClass(s: string): string {
   if (s === "Ahead" || s === "Good" || s === "OK") return "ok";
-  if (s === "Phase 2" || s === "Not available") return "muted";
-  if (s === "On par" || s === "Too rare" || s.startsWith("Add to") || s.startsWith("Fix") || s === "Off" || s === "Low" || s === "High") return "warn";
+  if (s === "Phase 2" || s === "Not available" || s === "On par") return "muted";
+  if (s === "Quick fix" || s === "Too rare" || s.startsWith("Add to") || s.startsWith("Fix") || s === "Off" || s === "Low" || s === "High") return "warn";
   return "bad";
 }
 

@@ -104,7 +104,11 @@ export interface CheckCard {
 export interface ScorePart { key: string; label: string; weight: number; points: number | null; available: boolean }
 export interface Score { score: number; grade: string; parts: ScorePart[]; partial: boolean; points: number; possible: number }
 
-export interface MetricRow { key: string; label: string; user: string | number | null; competitor: string | number | null; meaning: string; status: string }
+export interface MetricRow {
+  key: string; label: string; user: string | number | null; competitor: string | number | null; meaning: string; status: string;
+  /** Grouped comparison table (merged with the verdict cards): group and one thing to do. */
+  group?: "length" | "reading" | "keyword"; do?: string;
+}
 
 export interface Report {
   version: number;

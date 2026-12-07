@@ -26,7 +26,8 @@ describe("format helpers", () => {
     expect(statusClass("Fix meta")).toBe("warn");
     expect(statusClass("Phase 2")).toBe("muted");
     expect(statusClass("Ahead")).toBe("ok");
-    expect(statusClass("On par")).toBe("warn");
+    expect(statusClass("On par")).toBe("muted");
+    expect(statusClass("Quick fix")).toBe("warn");
     expect(statusClass("Add to meta")).toBe("warn");
     expect(statusClass("Behind")).toBe("bad");
     expect(statusClass("Too often")).toBe("bad");

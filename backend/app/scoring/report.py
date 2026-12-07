@@ -231,7 +231,12 @@ def headline(u: dict, c: dict, cards: list[dict], rules: dict, gaps_info: dict |
     return parts
 
 
+NOTHING = "Nothing to do."
+
+
 def metric_rows(u: dict, c: dict, keyword: str, rules: dict, kw: dict | None = None) -> list[dict]:
+    """The one comparison table, in three groups (length, reading, keyword), each row with a status from one
+    vocabulary (Ahead / On par / Behind / Quick fix, or Not available) and one thing to do."""
     um, cm = u["metrics"], c["metrics"]
 
     def gap(a: float, b: float) -> str:
@@ -239,44 +244,94 @@ def metric_rows(u: dict, c: dict, keyword: str, rules: dict, kw: dict | None = N
 
     d = rules["density"]
     dens = um["keyword_density"]
-    dens_status = "Too often" if dens > d["ideal_high"] else "Too rare" if dens < d["ideal_low"] else "Good"
-    missing = [n for n, k in (("title", "in_title"), ("H1", "in_h1"), ("meta", "in_meta")) if um[k] is False]
-    uz, cz = u["labels"]["alpha"]["zone"], c["labels"]["alpha"]["zone"]
-    variety = "Good" if uz == "natural" and cz == "natural" else variety_status(uz, cz)
-    nat = natural_status(u, c, rules)
-    up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
-    return [
-        {"key": "words", "label": "Words on the page", "user": um["words"], "competitor": cm["words"],
-         "meaning": "Main copy after menus, header and footer are removed", "status": gap(um["words"], cm["words"])},
-        {"key": "unique", "label": "Unique words", "user": um["unique_words"], "competitor": cm["unique_words"],
-         "meaning": "Breadth of vocabulary on the page", "status": gap(um["unique_words"], cm["unique_words"])},
-        {"key": "variety", "label": "Word variety", "user": u["labels"]["alpha_short"], "competitor": c["labels"]["alpha_short"],
-         "meaning": "Whether a few words dominate the page",
-         "status": variety},
-        {"key": "natural", "label": "Natural writing score", "user": f"{up}%" if up is not None else "-",
-         "competitor": f"{cp}%" if cp is not None else "-", "meaning": "How closely the text matches everyday writing",
-         "status": nat},
-        {"key": "density", "label": f'"{keyword}" share of words', "user": f"{dens:.1f}%",
-         "competitor": f"{cm['keyword_density']:.1f}%",
-         "meaning": f"Over {d['ideal_high']:g}% reads as repetition", "status": dens_status},
-        {"key": "long", "label": "Long phrases tied to the keyword", "user": u["phrases"]["long_phrases"],
+    missing = [n for n, k in (("title", "in_title"), ("main heading", "in_h1"), ("meta description", "in_meta"))
+               if um[k] is False]
+    cards = {k["key"]: k for k in checks(u, c, rules)}
+
+    def card_do(key: str) -> str:
+        k = cards[key]
+        if k["do"]["lead"] in ("Do:", "Note:"):
+            t = k["do"]["text"]
+            return t[0].upper() + t[1:]
+        return NOTHING
+
+    words_st = gap(um["words"], cm["words"])
+    rows = [
+        {"group": "length", "key": "words", "label": "Words on the page", "user": um["words"], "competitor": cm["words"],
+         "meaning": "Main copy after menus, header and footer are removed", "status": words_st,
+         "do": (f"Add about {_fmt_int(cm['words'] - um['words'])} words of useful detail: the things the competitor "
+                "covers and you don't (see Keyword gaps)." if words_st == "Behind" else NOTHING)},
+        {"group": "length", "key": "unique", "label": "Unique words", "user": um["unique_words"],
+         "competitor": cm["unique_words"], "meaning": "Breadth of vocabulary on the page",
+         "status": gap(um["unique_words"], cm["unique_words"])},
+        {"group": "length", "key": "subheadings", "label": "Subheadings (H2/H3)", "user": um["subheadings"],
+         "competitor": cm["subheadings"], "meaning": "Structure that lets one page answer many questions",
+         "status": gap(um["subheadings"], cm["subheadings"])},
+        {"group": "length", "key": "long", "label": "Long phrases tied to the keyword", "user": u["phrases"]["long_phrases"],
          "competitor": c["phrases"]["long_phrases"],
          "meaning": f"Different {rules['phrases']['long_phrase_words']}-word phrases that include a keyword word",
          "status": gap(u["phrases"]["long_phrases"], c["phrases"]["long_phrases"])},
-        {"key": "subheadings", "label": "Subheadings (H2/H3)", "user": um["subheadings"], "competitor": cm["subheadings"],
-         "meaning": "Structure that lets one page answer many questions",
-         "status": gap(um["subheadings"], cm["subheadings"])},
-        ({"key": "ranked", "label": "Keywords the page ranks for", "user": kw["ranked"]["user"],
-          "competitor": kw["ranked"]["competitor"], "meaning": "Google searches (top 100) where each page shows, "
-          "from DataForSEO", "status": gap(kw["ranked"]["user"], kw["ranked"]["competitor"])}
-         if kw and kw.get("available") else
-         {"key": "ranked", "label": "Keywords the page ranks for", "user": None, "competitor": None,
-          "meaning": (kw or {}).get("note") or "From DataForSEO ranked-keywords data", "status": "Not available"}),
-        {"key": "basics", "label": "Keyword in title / H1 / meta",
-         "user": f"{_yn(um['in_title'])} / {_yn(um['in_h1'])} / {_yn(um['in_meta'])}",
-         "competitor": f"{_yn(cm['in_title'])} / {_yn(cm['in_h1'])} / {_yn(cm['in_meta'])}",
-         "meaning": "Basic on-page signals", "status": ("Add to " + ", ".join(missing)) if missing else "Good"},
     ]
+    rows[1]["do"] = ("Comes with the extra words above. No separate fix." if rows[1]["status"] == "Behind" and
+                     words_st == "Behind" else "Use more specific words: details, uses and who it suits."
+                     if rows[1]["status"] == "Behind" else NOTHING)
+    rows[2]["do"] = "Split the page into sections, one per question a searcher has." if rows[2]["status"] == "Behind" else NOTHING
+    rows[3]["do"] = "Answer more specific questions around the keyword." if rows[3]["status"] == "Behind" else NOTHING
+
+    ua, ca = u["zipf"]["alpha"], c["zipf"]["alpha"]
+    lim = rules["labels"]["alpha"]
+    up, cp = u["labels"]["r2"]["percent"], c["labels"]["r2"]["percent"]
+    ut, ct = u["bank"]["top_share"], c["bank"]["top_share"]
+    rough = " Short pages and product grids often score low here, so treat it as rough." if cards["variety"].get("rough") else ""
+    rows += [
+        {"group": "reading", "key": "variety", "label": "Word variety",
+         "user": "-" if ua is None else f"{ua:.2f}", "competitor": "-" if ca is None else f"{ca:.2f}",
+         "meaning": f"Whether a few words dominate the page. Closer to 1 is more natural: below {lim['low']} reads like a "
+                    f"list, above {lim['high']} repeats a few words a lot. You: {u['labels']['alpha_short']}, "
+                    f"competitor: {c['labels']['alpha_short']}.{rough}",
+         "status": cards["variety"]["status"], "do": card_do("variety")},
+        {"group": "reading", "key": "natural", "label": "Reads naturally",
+         "user": f"{up}%" if up is not None else "-", "competitor": f"{cp}%" if cp is not None else "-",
+         "meaning": "How closely the text matches everyday writing (natural writing score)",
+         "status": cards["natural"]["status"], "do": card_do("natural")},
+        {"group": "reading", "key": "repetition", "label": f"Repetition (top {rules['word_bank']['top_words']} words)",
+         "user": f"{ut}%", "competitor": f"{ct}%",
+         "meaning": f"Share of the page taken up by its {rules['word_bank']['top_words']} most used words",
+         "status": cards["repetition"]["status"], "do": card_do("repetition")},
+    ]
+
+    dens_st = "Quick fix" if dens > d["ideal_high"] or dens < d["ideal_low"] else "On par"
+    rows.append({"group": "keyword", "key": "density", "label": f'"{keyword}" share of words', "user": f"{dens:.1f}%",
+                 "competitor": f"{cm['keyword_density']:.1f}%",
+                 "meaning": f"How often the exact keyword appears. Over {d['ideal_high']:g}% reads as repetition",
+                 "status": dens_st,
+                 "do": (f"Use it less: over {d['ideal_high']:g}% reads as repetition." if dens > d["ideal_high"] else
+                        f"Use the keyword a few times in the copy (well under {d['ideal_high']:g}%)."
+                        if dens < d["ideal_low"] else NOTHING)})
+    c_missing = sum(1 for k in ("in_title", "in_h1", "in_meta") if cm[k] is False)
+    rows.append({"group": "keyword", "key": "basics", "label": "Keyword in title / H1 / meta",
+                 "user": f"{_yn(um['in_title'])} / {_yn(um['in_h1'])} / {_yn(um['in_meta'])}",
+                 "competitor": f"{_yn(cm['in_title'])} / {_yn(cm['in_h1'])} / {_yn(cm['in_meta'])}",
+                 "meaning": "Basic on-page signals",
+                 "status": "Quick fix" if missing else "Ahead" if c_missing else "On par",
+                 "do": ("Quick fix: put it in the " + _join_and(missing) + ".") if missing else NOTHING})
+    if kw and kw.get("available"):
+        st = gap(kw["ranked"]["user"], kw["ranked"]["competitor"])
+        gaps_n = kw.get("gap_total") or 0
+        rows.append({"group": "keyword", "key": "ranked", "label": "Keywords the page ranks for",
+                     "user": kw["ranked"]["user"], "competitor": kw["ranked"]["competitor"],
+                     "meaning": "Google searches (top 100) where each page shows, from DataForSEO", "status": st,
+                     "do": (f"See Keyword gaps below: {_fmt_int(gaps_n)} searches the competitor ranks for and you don't." if gaps_n
+                            else "See Keyword gaps below.") if st == "Behind" else NOTHING})
+    else:
+        rows.append({"group": "keyword", "key": "ranked", "label": "Keywords the page ranks for", "user": None,
+                     "competitor": None, "meaning": (kw or {}).get("note") or "From DataForSEO ranked-keywords data",
+                     "status": "Not available", "do": "Run the audit with keyword data to see this."})
+    return rows
+
+
+def _join_and(xs: list[str]) -> str:
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
 
 
 def phrases_reading(u: dict, c: dict, user_text: str, keyword: str) -> str:

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Doc, Download, Info, Refresh } from "../components/Icons";
 import { ActionCards, GapTabs, LengthMixTable, MissingSections, TopicClusters } from "../components/KeywordParts";
-import { CheckCards, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
+import { CheckCards, CompareTable, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
 
@@ -126,6 +126,7 @@ function FixPage({ run, role, health, creds, onDone }: {
 function ReportView({ run, report, onChange }: { run: Run; report: Report; onChange: (r: Run) => void }) {
   const u = report.pages.user, c = report.pages.competitor;
   const kd = report.keyword_data;
+  const grouped = report.metrics_table.some((m) => m.group);
   const [bankMaths, setBankMaths] = useState(false);
   const th = report.thresholds;
   const maxPhrase = Math.max(1, ...u.phrases.top.map((p) => p.count), ...c.phrases.top.map((p) => p.count));
@@ -137,7 +138,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         <div className="alert info"><Info /><div>{report.warnings.map((w) => <div key={w}>{w}</div>)}</div></div>
       )}
 
-      {/* Verdict: one plain sentence, four check cards, two scores with a word each */}
+      {/* Verdict: one plain sentence and two scores with a word each (older reports: four check cards too) */}
       <section className="card pad">
         <p className="eyebrow">Verdict</p>
         <div className="verdict2">
@@ -145,7 +146,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
             <p className="say">{report.headline
               ? report.headline.map((p, i) => p.em ? <em key={i}>{p.text}</em> : <span key={i}>{p.text}</span>)
               : report.verdict.join(" ")}</p>
-            {report.checks ? <CheckCards cards={report.checks} /> : (
+            {grouped ? null : report.checks ? <CheckCards cards={report.checks} /> : (
               <div className="hstats">
                 {report.stats.map((s) => <div key={s.label}><span className="v">{s.value}</span><span className="s">{s.label}</span></div>)}
               </div>
@@ -160,8 +161,14 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         </div>
       </section>
 
-      {/* Metrics table */}
-      <section className="card">
+      {/* Comparison table: one row per check in three groups, with what to do */}
+      {grouped ? (
+        <section className="card">
+          <div className="tbar"><div><h2>How the two pages compare</h2>
+            <p className="small">One row per check, with what to do. Hover a check name for what it measures.</p></div></div>
+          <CompareTable rows={report.metrics_table} />
+        </section>
+      ) : <section className="card">
         <div className="tbar"><div><h2>Side-by-side metrics</h2><p className="small">Depth, distribution and on-page basics for both URLs.</p></div></div>
         <div className="tw"><table>
           <thead><tr><th>What we checked</th><th className="num you-h">You</th><th className="num comp-h">Competitor</th><th>What it means</th><th>Status</th></tr></thead>
@@ -177,7 +184,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
             ))}
           </tbody>
         </table></div>
-      </section>
+      </section>}
 
       {/* Word bank. Show the maths holds the Zipf chart, alpha and R², and the score breakdown. */}
       <section className="card pad">

@@ -63,7 +63,15 @@ def test_full_run_saved_and_reopened(client):
     assert "blocks" not in {r["key"] for r in rep["metrics_table"]} and "FAQ" not in str(rep["headline"])
     bank = rep["pages"]["user"]["bank"]
     assert bank["top_share"] + bank["next_share"] + bank["rest_share"] == 100 and bank["top_words"]
-    assert {r["key"] for r in rep["metrics_table"]} >= {"words", "variety", "density", "basics"}
+    # One grouped comparison table (verdict cards merged in), one status vocabulary, advice on every row.
+    assert [r["key"] for r in rep["metrics_table"]] == ["words", "unique", "subheadings", "long", "variety", "natural",
+                                                       "repetition", "density", "basics", "ranked"]
+    assert [r["group"] for r in rep["metrics_table"]] == ["length"] * 4 + ["reading"] * 3 + ["keyword"] * 3
+    assert all(r["status"] in {"Ahead", "On par", "Behind", "Quick fix"} and r["do"] for r in rep["metrics_table"])
+    assert all(r["do"] == "Nothing to do." for r in rep["metrics_table"]
+               if r["status"] in {"On par", "Ahead"} and r["key"] != "variety")  # variety can advise when both are off
+    basics = next(r for r in rep["metrics_table"] if r["key"] == "basics")
+    assert basics["status"] == "Quick fix" and basics["do"].startswith("Quick fix: put it in the")
     assert rep["pages"]["user"]["zipf"]["low_sample"] is True
     assert "midi" in {w["word"] for w in rep["pages"]["user"]["overused"]["words"]}
     # Reopening uses stored data only: no fetch client needed any more.
