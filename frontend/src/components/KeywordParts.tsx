@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { nf } from "../lib/format";
-import type { Action, Coverage, FitLabel, GapRow, Group, KeywordData, Role, Topic } from "../types";
+import type { Action, Coverage, FitLabel, GapRow, Group, KeywordData, Topic } from "../types";
 
 const GROUPS: Group[] = ["short", "medium", "long"];
-const GROUP_NAME: Record<Group, string> = { short: "Short (1-2 words)", medium: "Medium (3 words)", long: "Long (4+ words)" };
 const TAB_NAME: Record<"all" | Group, string> = { all: "All", short: "Short (1-2 words)", medium: "Medium (3 words)", long: "Long (4+ words)" };
 const IN_COPY = { yes: "Yes", partly: "Partly", no: "No" } as const;
 const IN_COPY_CLS = { yes: "ok", partly: "warn", no: "bad" } as const;
@@ -12,30 +11,6 @@ const COVERAGE: Record<Coverage, string> = { covered: "Covered", thin: "Thin", m
 const COVERAGE_CLS: Record<Coverage, string> = { covered: "ok", thin: "warn", missing: "bad" };
 const FIT: Record<FitLabel, string> = { good: "Good fit", weak: "Weak fit for this page", poor: "Better on another page" };
 const sim = (v: number | undefined) => (v == null ? "–" : v.toFixed(2));
-
-/** Table: how each page's ranked keywords split into Short / Medium / Long (share of keywords, searches). */
-export function LengthMixTable({ kd }: { kd: KeywordData }) {
-  const m = kd.mix!;
-  const pct = (r: Role, g: Group) => (m[r].total ? `${m[r].groups[g].share}%` : "–");
-  const vol = (r: Role) => GROUPS.reduce((a, g) => a + (m[r].groups[g].volume || 0), 0);
-  return (
-    <div className="tw" style={{ marginTop: 14 }}><table className="narrow lmixt">
-      <thead>
-        <tr><th rowSpan={2}>Group</th><th colSpan={3} className="grp you-h">You</th><th colSpan={3} className="grp comp-h">Competitor</th></tr>
-        <tr><th className="num">Keywords</th><th className="num">% of keywords</th><th className="num">Searches/mo</th>
-          <th className="num">Keywords</th><th className="num">% of keywords</th><th className="num">Searches/mo</th></tr></thead>
-      <tbody>{GROUPS.map((g) => (
-        <tr key={g}><td>{GROUP_NAME[g]}</td>
-          <td className="num">{nf(m.user.groups[g].keywords)}</td><td className="num">{pct("user", g)}</td><td className="num">{nf(m.user.groups[g].volume)}</td>
-          <td className="num">{nf(m.competitor.groups[g].keywords)}</td><td className="num">{pct("competitor", g)}</td><td className="num">{nf(m.competitor.groups[g].volume)}</td></tr>
-      ))}
-        <tr className="total"><td>Total in the top 100</td>
-          <td className="num">{nf(m.user.total)}</td><td className="num">{m.user.total ? "100%" : "–"}</td><td className="num">{nf(vol("user"))}</td>
-          <td className="num">{nf(m.competitor.total)}</td><td className="num">{m.competitor.total ? "100%" : "–"}</td><td className="num">{nf(vol("competitor"))}</td></tr>
-      </tbody>
-    </table></div>
-  );
-}
 
 const PAGE = 50;
 

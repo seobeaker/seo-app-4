@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Doc, Download, Info, Refresh } from "../components/Icons";
-import { ActionCards, GapTabs, LengthMixTable, MissingSections, TopicClusters } from "../components/KeywordParts";
+import { ActionCards, GapTabs, MissingSections, TopicClusters } from "../components/KeywordParts";
 import { CheckCards, CompareTable, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
@@ -231,12 +231,6 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
 
       {/* Keyword data */}
       {kd.available ? <>
-        <section className="card pad">
-          <h2>Short vs long searches each page ranks for</h2>
-          <p className="small">Searches where each page shows in Google's top 100, split by length. Short searches (1 to 2 words) are
-            the hardest to win; long ones (4+ words) are usually the quickest.</p>
-          <LengthMixTable kd={kd} />
-        </section>
         <section className="card">
           <div className="tbar"><div><h2>Keyword gaps: the competitor ranks for them, you don't</h2>
             <p className="small">{nf(kd.gap_total)} searches the competitor's page ranks for where yours doesn't, worth {nf(kd.tabs?.all.volume)} searches a month.
