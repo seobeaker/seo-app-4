@@ -37,6 +37,14 @@ CREATE TABLE IF NOT EXISTS markets (
     country_iso_code TEXT,
     PRIMARY KEY (location_code, language_code)
 );
+CREATE TABLE IF NOT EXISTS embedding_cache (
+    model TEXT NOT NULL,               -- provider/model: vectors from different models never mix
+    text_hash TEXT NOT NULL,           -- sha256 of the embedded text
+    dims INTEGER NOT NULL,
+    vector BLOB NOT NULL,              -- float16, unit length
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (model, text_hash)
+);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -167,6 +175,32 @@ class Database:
             (key, endpoint, json.dumps(body), json.dumps(response), cost, fetched_at),
         )
         return fetched_at
+
+    # ---- embeddings (Phase 3) -----------------------------------------------
+    def embeddings_get(self, model: str, hashes: list[str]) -> dict[str, tuple[int, bytes]]:
+        out: dict[str, tuple[int, bytes]] = {}
+        for i in range(0, len(hashes), 500):
+            part = hashes[i:i + 500]
+            q = ",".join("?" * len(part))
+            for r in self._all(f"SELECT text_hash, dims, vector FROM embedding_cache WHERE model = ? AND text_hash IN ({q})",
+                               (model, *part)):
+                out[r["text_hash"]] = (int(r["dims"]), bytes(r["vector"]))
+        return out
+
+    def embeddings_put(self, model: str, rows: list[tuple[str, int, bytes]]) -> None:
+        if not rows:
+            return
+        now = utcnow().isoformat()
+        with self._lock:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO embedding_cache(model, text_hash, dims, vector, created_at) VALUES (?,?,?,?,?)",
+                [(model, h, d, v, now) for h, d, v in rows])
+            self._conn.commit()
+
+    def embeddings_count(self, model: str | None = None) -> int:
+        if model:
+            return int(self._all("SELECT COUNT(*) AS n FROM embedding_cache WHERE model = ?", (model,))[0]["n"])
+        return int(self._all("SELECT COUNT(*) AS n FROM embedding_cache")[0]["n"])
 
     # ---- spend -------------------------------------------------------------
     def log_call(self, endpoint: str, cost: float) -> None:

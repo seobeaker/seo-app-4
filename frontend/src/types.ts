@@ -104,7 +104,11 @@ export interface CheckCard {
 export interface ScorePart { key: string; label: string; weight: number; points: number | null; available: boolean }
 export interface Score { score: number; grade: string; parts: ScorePart[]; partial: boolean; points: number; possible: number }
 
-export interface MetricRow { key: string; label: string; user: string | number | null; competitor: string | number | null; meaning: string; status: string }
+export interface MetricRow {
+  key: string; label: string; user: string | number | null; competitor: string | number | null; meaning: string; status: string;
+  /** Grouped comparison table (merged with the verdict cards): group and one thing to do. */
+  group?: "length" | "reading" | "keyword"; do?: string;
+}
 
 export interface Report {
   version: number;
@@ -140,6 +144,32 @@ export type Group = "short" | "medium" | "long";
 export interface GapRow {
   keyword: string; words: number; group: Group; search_volume: number | null; difficulty: number | null;
   intent: string | null; competitor_rank: number | null; user_rank: number | null; in_copy: "yes" | "partly" | "no";
+  /** Meaning matching (report version 4+, when it ran). */
+  coverage?: Coverage; sim_user?: number; sim_comp?: number; evidence?: Evidence | null; comp_evidence?: Evidence | null;
+  relevance?: number; exact?: boolean; variant_of?: string | null; topic?: number | null;
+  /** Phase 3d: how close the keyword is to the page's purpose, and an intent check that never replaces `intent`. */
+  fit?: number; fit_label?: FitLabel; intent_check?: string | null; intent_guess?: string | null;
+}
+export type FitLabel = "good" | "weak" | "poor";
+export type Coverage = "covered" | "thin" | "missing";
+export interface Evidence { kind: string; heading: string; text: string; similarity: number }
+export interface Topic {
+  id: number; label: string; keywords: string[]; primary_keywords: string[]; single: boolean; volume: number;
+  difficulty: [number, number] | null; user_coverage: number; competitor_coverage: number; relevance: number;
+  gap_score: number; status: Coverage; missing_keywords: string[]; suggested_heading: string;
+  heading_from_competitor: boolean; your_section: string | null;
+  fit?: number; fit_label?: FitLabel; better_elsewhere?: boolean;
+}
+export interface MissingSection {
+  heading: string; words: number; text: string; match: number; relevance: number;
+  closest: { heading: string; text: string; similarity: number } | null; keywords: string[]; volume: number;
+}
+export interface Repeat { similarity: number; a: { heading: string; text: string }; b: { heading: string; text: string } }
+export interface SemanticData {
+  available: boolean; note?: string; model?: string; provisional?: boolean;
+  thresholds?: Record<string, number>; counts?: Record<Coverage, number>; clusters?: Topic[];
+  missing_sections?: MissingSection[]; repeats?: Repeat[]; page_purpose?: string;
+  fit_counts?: Record<FitLabel, number>; intent_checks?: number;
 }
 export interface TabSummary { count: number; volume: number; intent_mix: { intent: string; share: number }[]; advice: string }
 export interface LengthMix { total: number; groups: Record<Group, { keywords: number; volume: number; share: number }> }
@@ -155,9 +185,11 @@ export interface KeywordData {
   tabs?: Record<"all" | Group, TabSummary>;
   gaps?: GapRow[];
   gap_total?: number;
-  coverage?: { keywords: number; user: number | null; competitor: number | null };
+  coverage?: { keywords: number; user: number | null; competitor: number | null; method?: string };
+  semantic?: SemanticData;
 }
 export interface Action {
   id: number; kind: string; priority: "High" | "Medium" | "Low"; title: string; detail: string;
   keywords: string[]; volume: number | null; difficulty: number | null;
+  topic?: number; heading?: string | null; gap_score?: number; topics?: number[];
 }

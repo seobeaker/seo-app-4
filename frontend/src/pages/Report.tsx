@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Doc, Download, Info, Refresh } from "../components/Icons";
-import { ActionCards, GapTabs, LengthMixBars } from "../components/KeywordParts";
-import { CheckCards, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
+import { ActionCards, GapTabs, LengthMixTable, MissingSections, TopicClusters } from "../components/KeywordParts";
+import { CheckCards, CompareTable, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
 
@@ -126,6 +126,7 @@ function FixPage({ run, role, health, creds, onDone }: {
 function ReportView({ run, report, onChange }: { run: Run; report: Report; onChange: (r: Run) => void }) {
   const u = report.pages.user, c = report.pages.competitor;
   const kd = report.keyword_data;
+  const grouped = report.metrics_table.some((m) => m.group);
   const [bankMaths, setBankMaths] = useState(false);
   const th = report.thresholds;
   const maxPhrase = Math.max(1, ...u.phrases.top.map((p) => p.count), ...c.phrases.top.map((p) => p.count));
@@ -137,7 +138,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         <div className="alert info"><Info /><div>{report.warnings.map((w) => <div key={w}>{w}</div>)}</div></div>
       )}
 
-      {/* Verdict: one plain sentence, four check cards, two scores with a word each */}
+      {/* Verdict: one plain sentence and two scores with a word each (older reports: four check cards too) */}
       <section className="card pad">
         <p className="eyebrow">Verdict</p>
         <div className="verdict2">
@@ -145,7 +146,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
             <p className="say">{report.headline
               ? report.headline.map((p, i) => p.em ? <em key={i}>{p.text}</em> : <span key={i}>{p.text}</span>)
               : report.verdict.join(" ")}</p>
-            {report.checks ? <CheckCards cards={report.checks} /> : (
+            {grouped ? null : report.checks ? <CheckCards cards={report.checks} /> : (
               <div className="hstats">
                 {report.stats.map((s) => <div key={s.label}><span className="v">{s.value}</span><span className="s">{s.label}</span></div>)}
               </div>
@@ -160,8 +161,14 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
         </div>
       </section>
 
-      {/* Metrics table */}
-      <section className="card">
+      {/* Comparison table: one row per check in three groups, with what to do */}
+      {grouped ? (
+        <section className="card">
+          <div className="tbar"><div><h2>How the two pages compare</h2>
+            <p className="small">One row per check, with what to do. Hover a check name for what it measures.</p></div></div>
+          <CompareTable rows={report.metrics_table} />
+        </section>
+      ) : <section className="card">
         <div className="tbar"><div><h2>Side-by-side metrics</h2><p className="small">Depth, distribution and on-page basics for both URLs.</p></div></div>
         <div className="tw"><table>
           <thead><tr><th>What we checked</th><th className="num you-h">You</th><th className="num comp-h">Competitor</th><th>What it means</th><th>Status</th></tr></thead>
@@ -177,7 +184,7 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
             ))}
           </tbody>
         </table></div>
-      </section>
+      </section>}
 
       {/* Word bank. Show the maths holds the Zipf chart, alpha and R², and the score breakdown. */}
       <section className="card pad">
@@ -228,14 +235,31 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
           <h2>Short vs long searches each page ranks for</h2>
           <p className="small">Searches where each page shows in Google's top 100, split by length. Short searches (1 to 2 words) are
             the hardest to win; long ones (4+ words) are usually the quickest.</p>
-          <LengthMixBars kd={kd} />
+          <LengthMixTable kd={kd} />
         </section>
         <section className="card">
           <div className="tbar"><div><h2>Keyword gaps: the competitor ranks for them, you don't</h2>
             <p className="small">{nf(kd.gap_total)} searches the competitor's page ranks for where yours doesn't, worth {nf(kd.tabs?.all.volume)} searches a month.
-              {kd.coverage?.user != null && ` Your copy covers ${Math.round(100 * kd.coverage.user)}% of the top searches either page ranks for (by searches), against ${Math.round(100 * (kd.coverage.competitor ?? 0))}% for the competitor.`}</p></div></div>
+              {kd.coverage?.user != null && ` Your copy covers ${Math.round(100 * kd.coverage.user)}% of the top searches either page ranks for (by searches${kd.coverage.method === "meaning" ? ", matched by meaning" : ""}), against ${Math.round(100 * (kd.coverage.competitor ?? 0))}% for the competitor.`}</p></div></div>
           <GapTabs kd={kd} />
         </section>
+        {kd.semantic?.available && (
+          <section className="card pad">
+            <h2>Topics the competitor covers</h2>
+            <p className="small">Gap searches grouped by meaning and named after their biggest search. Bars show how well each page covers
+              the topic (0 to 100). The gap score weighs the competitor's lead, monthly searches and how close the topic is to
+              "{report.inputs.keyword}". Keywords outlined in red are missing from your page.</p>
+            <TopicClusters kd={kd} actions={report.actions ?? []} />
+          </section>
+        )}
+        {kd.semantic?.available && kd.semantic.missing_sections && (
+          <section className="card pad">
+            <h2>Sections the competitor has that you don't</h2>
+            <p className="small">Competitor sections, by heading, whose text has nothing close on your page and that relate to
+              "{report.inputs.keyword}". Red keywords are gap searches the competitor answers in that section.</p>
+            <MissingSections kd={kd} />
+          </section>
+        )}
       </> : (
         <section className="card pad placeholder">
           <h2>Keyword gaps</h2>
@@ -259,8 +283,9 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
       {report.actions && (
         <section className="card pad">
           <h2>Recommended actions</h2>
-          <p className="small">Worked out by fixed rules from the numbers in this report, most valuable first. Groups of gap searches are
-            ranked by monthly searches divided by difficulty.</p>
+          <p className="small">Worked out by fixed rules from the numbers in this report, most valuable first. {kd.semantic?.available
+            ? "Topics are ranked by gap score; suggested headings are the competitor's own heading for that topic."
+            : "Groups of gap searches are ranked by monthly searches divided by difficulty."}</p>
           <ActionCards actions={report.actions} />
         </section>
       )}
@@ -281,6 +306,11 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
           <li><b>Keyword data:</b><span>{kd.available
             ? <>DataForSEO Labs ranked keywords (organic, top 100) for both page URLs, pulled {fmtTime(kd.fetched_at)}. Keyword data cost {usd(kd.cost ?? 0, 4)}.</>
             : kd.note ?? "not pulled for this audit."}</span></li>
+          {kd.available && kd.semantic && <li><b>Meaning:</b><span>{kd.semantic.available
+            ? <>keywords and page sections compared by {kd.semantic.model}{kd.semantic.model?.startsWith("openai/") ? " (OpenAI API)." : " on this computer (no API cost)."}
+              {kd.semantic.provisional ? " Cut-offs are provisional until calibrated. " : " "}
+              <a className="link" href={`/api/runs/${run.id}/labelling.csv`} download>Download labelling sheet</a> to check the labels.</>
+            : kd.semantic.note}</span></li>}
         </ul>
         <p className="small">Report saved {fmtDate(report.created_at)}. Reopening it uses the saved data only: nothing is fetched again.</p>
       </footer>

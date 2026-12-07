@@ -25,8 +25,13 @@ reopening a run renders stored data only.
 | `analyzers/` | `zipf`, `overused`, `phrases`, `metrics`. Each is `analyze(page, tokens, ctx) -> {scores, findings, chart_data}` and runs in order from `analyzers/base.py` |
 | `scoring/` | `plain_language.py` (bands), `scorer.py` (0 to 100 and grade, every part returned), `report.py` (verdict, check cards, metrics table, keyword section), `actions.py` (rule-based actions) |
 | `keywords.py` | Ranked keywords for a page URL (DataForSEO Labs), flattened to rows; difficulty / intent lookups for keywords missing them |
+| `core/embed.py` | Embedders (local fastembed model, OpenAI, a hashing stand-in for tests) and the `embedding_cache` wrapper |
+| `core/sections.py` | Splits a page into title, meta, headings and ~120-word pieces under their heading |
+| `analyzers/semantic.py` | Phase 3: closest section per keyword, Covered / Thin / Missing, coverage, near-duplicates, topic clusters, gap scores, missing and repeated sections, "Fits this page?", intent check |
+| `intent_examples.toml` | Example searches per intent, used only for the intent check flag |
+| `calibrate.py` | Labelling sheet and threshold fitting (`python -m app.calibrate sheet.csv`) |
 | `analyzers/gaps.py` | Short / Medium / Long groups, gap rows, "in your copy?", tab summaries, coverage for the score |
-| `export.py` | Excel workbook (Summary, Metrics, Keyword Gaps, Phrases, Over-used words, Actions, Vocabulary chart, Method) and CSV zip, from the saved report only |
+| `export.py` | Excel workbook (Summary, Metrics, Keyword Gaps, Topics, Missing sections, Phrases, Over-used words, Actions, Vocabulary chart, Method) and CSV zip, from the saved report only |
 | `db.py` | SQLite tables from the spec: `project`, `audit_run`, `page_snapshot` (one per role, holds the extracted text), `keyword_row` and `action` (unused: keyword rows and actions are stored in the report payload), `api_cache`, `api_calls`, `markets`, `meta` |
 | `dataforseo.py` | Same client as seo-app-3: retries, cache, real cost from the response, daily cap, sample mode |
 
@@ -46,6 +51,37 @@ reopening a run renders stored data only.
 - **Gaps**: competitor ranks top 100, you don't rank or rank below 20. Computed in app code from the two lists.
 - **Actions**: gap keywords grouped greedily by the distinctive word with the most searches; value = searches /
   average difficulty (min 10); top third High. Plus thin copy, keyword over-use and missing title / H1 / meta.
+
+## Choices made in Phase 3 (3a + 3b)
+
+Plan and decisions: the Phase 3 plan doc reviewed with Deepu on 7 Dec 2026.
+
+- **Model:** `all-MiniLM-L6-v2` through fastembed (ONNX Runtime), not sentence-transformers, to avoid PyTorch
+  (1 GB+). Downloaded on first use into `data/models`. OpenAI is an option; the provider is one class.
+- **Labels:** relative to the competitor, not one fixed number, because short keywords match everything loosely.
+  Exact phrase on the page = Covered. Cut-offs in `rules.toml` `[semantic]`, provisional until calibrated.
+- **Clusters:** average-link clustering in numpy with a similarity cut-off (no cluster count, outliers stay alone),
+  not KMeans; no scikit-learn.
+- **Storage:** results live in the saved report like the rest of Phase 2; vectors live once in `embedding_cache`
+  (float16, keyed by model + text hash). The unused `keyword_row` / `action` tables are left as they are.
+- **No AI text:** topic names are the biggest keyword, suggested headings are the competitor's own heading.
+- **Fallback:** if the model can't run, the report keeps word matching and says why.
+
+## Choices made in Phase 3 (3c + 3d)
+
+- **Missing sections:** competitor body pieces are grouped by their heading; a heading is listed when the average
+  best match of its pieces with any section of your page is below `section_missing_below` (0.55) and its closest piece
+  is at least `section_relevance_min` (0.30) from the target keyword. At most `section_max` (8). Each becomes an
+  "Add a section like ..." action (Medium, at most `max_section_actions` = 3), skipped when a topic action already
+  suggests the same heading.
+- **Repeats:** two pieces of your page under different headings with similarity at least `repeat_similarity` (0.90).
+- **Fits this page?:** similarity of the keyword (or a topic's primary keywords) with the page purpose: title, H1,
+  meta description and keyword. Good at `fit_good` (0.50), weak at `fit_weak` (0.35), below that "Better on another
+  page". Those topics get no action of their own; they are listed together in one Low "Better on another page" note.
+- **Intent check:** the keyword is compared with the example searches per intent in `intent_examples.toml` (mean of
+  the `intent_k` = 5 closest). A flag shows only when the best intent beats DataForSEO's label by `intent_margin`
+  (0.05). DataForSEO's label is never replaced, and no flag shows when it has no label.
+- All of these cut-offs are provisional, like the 3a ones.
 
 ## DataForSEO calls
 

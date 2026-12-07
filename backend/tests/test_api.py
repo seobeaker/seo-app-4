@@ -45,7 +45,11 @@ def test_full_run_saved_and_reopened(client):
     assert all(g["in_copy"] in {"yes", "partly", "no"} and g["group"] in {"short", "medium", "long"} for g in kd["gaps"])
     assert all(g["difficulty"] is not None and g["intent"] for g in kd["gaps"])  # filled by the follow-up lookups
     assert rep["actions"] and {a["priority"] for a in rep["actions"]} <= {"High", "Medium", "Low"}
-    assert any(a["kind"] == "cluster" for a in rep["actions"])
+    # Topic actions follow the meaning-matching topics: one per topic with a gap (none when all are covered).
+    topics = kd["semantic"]["clusters"]
+    want = {t["id"] for t in topics if t["status"] != "covered" and t["gap_score"] > 0}
+    got = {a["topic"] for a in rep["actions"] if a["kind"] == "cluster"}
+    assert got <= want and len(got) == min(len(want), 5)
     ranked = next(r for r in rep["metrics_table"] if r["key"] == "ranked")
     assert ranked["competitor"] == kd["ranked"]["competitor"]
     assert rep["verdict"] and len(rep["stats"]) == 3
@@ -59,7 +63,15 @@ def test_full_run_saved_and_reopened(client):
     assert "blocks" not in {r["key"] for r in rep["metrics_table"]} and "FAQ" not in str(rep["headline"])
     bank = rep["pages"]["user"]["bank"]
     assert bank["top_share"] + bank["next_share"] + bank["rest_share"] == 100 and bank["top_words"]
-    assert {r["key"] for r in rep["metrics_table"]} >= {"words", "variety", "density", "basics"}
+    # One grouped comparison table (verdict cards merged in), one status vocabulary, advice on every row.
+    assert [r["key"] for r in rep["metrics_table"]] == ["words", "unique", "subheadings", "long", "variety", "natural",
+                                                       "repetition", "density", "basics", "ranked"]
+    assert [r["group"] for r in rep["metrics_table"]] == ["length"] * 4 + ["reading"] * 3 + ["keyword"] * 3
+    assert all(r["status"] in {"Ahead", "On par", "Behind", "Quick fix"} and r["do"] for r in rep["metrics_table"])
+    assert all(r["do"] == "Nothing to do." for r in rep["metrics_table"]
+               if r["status"] in {"On par", "Ahead"} and r["key"] != "variety")  # variety can advise when both are off
+    basics = next(r for r in rep["metrics_table"] if r["key"] == "basics")
+    assert basics["status"] == "Quick fix" and basics["do"].startswith("Quick fix: put it in the")
     assert rep["pages"]["user"]["zipf"]["low_sample"] is True
     assert "midi" in {w["word"] for w in rep["pages"]["user"]["overused"]["words"]}
     # Reopening uses stored data only: no fetch client needed any more.
@@ -154,14 +166,20 @@ def test_excel_and_csv_export(client):
     r = client.get(f"/api/runs/{run_id}/export.xlsx")
     assert r.status_code == 200 and "content-gap-midi-dress" in r.headers["content-disposition"]
     wb = load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Summary", "Metrics", "Keyword Gaps", "Phrases", "Over-used words", "Actions",
-                             "Vocabulary", "Method and notes"]
+    sem = client.get(f"/api/runs/{run_id}").json()["report"]["keyword_data"]["semantic"]
+    has_sec = bool(sem.get("missing_sections") or sem.get("repeats"))
+    assert wb.sheetnames == ["Summary", "Metrics", "Keyword Gaps", "Topics"] + (["Missing sections"] if has_sec else []) + \
+        ["Phrases", "Over-used words", "Actions", "Vocabulary", "Method and notes"]
+    assert [c.value for c in wb["Keyword Gaps"][1]][-2:] == ["Fits this page?", "Intent check"]
     gaps = wb["Keyword Gaps"]
     assert [c.value for c in gaps[1]][:3] == ["Keyword", "Group", "Searches/mo"]
     assert isinstance(gaps["C2"].value, int) and gaps.auto_filter.ref and gaps.freeze_panes == "A2"
     assert wb["Actions"].data_validations.dataValidation[0].formula1 == '"To do,Doing,Done"'
     assert wb["Vocabulary"]._charts
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run_id}/export.csv").content))
-    assert sorted(z.namelist()) == ["keyword-gaps.csv", "metrics.csv"]
+    want = {"keyword-gaps.csv", "metrics.csv", "topics.csv"}
+    want |= {"missing-sections.csv"} if sem.get("missing_sections") else set()
+    want |= {"repeated-sections.csv"} if sem.get("repeats") else set()
+    assert set(z.namelist()) == want
     assert z.read("keyword-gaps.csv").decode("utf-8-sig").startswith("Keyword,Group,Searches/mo")
     assert client.app.state.db.spend_total() == calls_before  # export never calls DataForSEO

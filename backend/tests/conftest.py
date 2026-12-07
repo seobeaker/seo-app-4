@@ -7,7 +7,7 @@ from app.main import create_app
 
 def make_settings(tmp_path, **kw):
     base = dict(dataforseo_mock=True, database_path=str(tmp_path / "test.db"), daily_spend_cap_usd=5.0,
-                dataforseo_login="", dataforseo_password="")
+                dataforseo_login="", dataforseo_password="", embedding_provider="hash")
     base.update(kw)
     return Settings(_env_file=None, **base)
 
