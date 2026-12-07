@@ -126,8 +126,20 @@ relevance_floor = 0.4
 relevance_low = 0.2            # similarity to the target keyword mapped to 0 ...
 relevance_high = 0.8           # ... and to 1
 
+# 3c: sections the competitor has that you don't, and repeats on your page (provisional)
+section_missing_below = 0.55   # a competitor heading's text matches nothing on your page better than this (average)
+section_relevance_min = 0.30   # ... and is on topic: similarity to the target keyword at least this
+section_max = 8                # most sections listed
+repeat_similarity = 0.90       # two of your sections under different headings this similar "say the same thing"
+# 3d: Fits this page? and the intent check (provisional)
+fit_good = 0.50                # similarity between a keyword and what your page is for (title, H1, meta, keyword)
+fit_weak = 0.35                # below this: Poor fit, "better on another page", left out of the actions
+intent_k = 5                   # intent check: compare with the 5 closest examples of each intent
+intent_margin = 0.05           # flag when another intent's examples are this much closer than DataForSEO's label's
+
 [actions]
 max_cluster_actions = 5        # most "Cover ..." actions built from groups of gap keywords
+max_section_actions = 3        # most "Add a section on ..." actions from sections the competitor has that you don't
 min_cluster_volume = 0         # skip groups with fewer monthly searches than this
 expand_below = 0.5             # "Expand the copy" when your page has under half the competitor's words
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Alert, Doc, Download, Info, Refresh } from "../components/Icons";
-import { ActionCards, GapTabs, LengthMixBars, TopicClusters } from "../components/KeywordParts";
+import { ActionCards, GapTabs, LengthMixBars, MissingSections, TopicClusters } from "../components/KeywordParts";
 import { CheckCards, PhraseBars, ROLE_NAME, ScoreBox, VocabChart, WordBank } from "../components/ReportParts";
 import { fmtDate, fmtTime, methodLabel, nf, shortUrl, statusClass, usd } from "../lib/format";
 import type { CredStatus, Health, Report, Role, Run } from "../types";
@@ -243,6 +243,14 @@ function ReportView({ run, report, onChange }: { run: Run; report: Report; onCha
               the topic (0 to 100). The gap score weighs the competitor's lead, monthly searches and how close the topic is to
               "{report.inputs.keyword}". Keywords outlined in red are missing from your page.</p>
             <TopicClusters kd={kd} actions={report.actions ?? []} />
+          </section>
+        )}
+        {kd.semantic?.available && kd.semantic.missing_sections && (
+          <section className="card pad">
+            <h2>Sections the competitor has that you don't</h2>
+            <p className="small">Competitor sections, by heading, whose text has nothing close on your page and that relate to
+              "{report.inputs.keyword}". Red keywords are gap searches the competitor answers in that section.</p>
+            <MissingSections kd={kd} />
           </section>
         )}
       </> : (

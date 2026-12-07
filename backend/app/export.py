@@ -21,14 +21,18 @@ STATUS = {"Ahead": "ok", "Good": "ok", "On par": "warn", "Too rare": "warn", "Be
 IN_COPY = {"yes": "Yes", "partly": "Partly", "no": "No"}
 GROUP = {"short": "Short (1-2 words)", "medium": "Medium (3 words)", "long": "Long (4+ words)"}
 COVERAGE = {"covered": "Covered", "thin": "Thin", "missing": "Missing"}
+FIT = {"good": "Good fit", "weak": "Weak fit", "poor": "Better on another page"}
 STATUS.update({"Covered": "ok", "Thin": "warn", "Missing": "bad"})
 
 GAP_HEADERS = ["Keyword", "Group", "Searches/mo", "Difficulty (0-100)", "Competitor rank", "Your rank", "In your copy?",
                "Search intent"]
 SEM_HEADERS = ["In your copy? (meaning)", "Match: you", "Match: competitor", "Closest section on your page", "Topic",
-               "Variant of"]
+               "Variant of", "Fits this page?", "Intent check"]
 TOPIC_HEADERS = ["Topic", "Keywords", "Searches/mo", "Your coverage (0-100)", "Competitor coverage (0-100)",
-                 "Gap score (0-100)", "Status", "Suggested heading", "Missing keywords"]
+                 "Gap score (0-100)", "Status", "Suggested heading", "Missing keywords", "Fits this page?"]
+SECTION_HEADERS = ["Competitor heading", "Words", "What it says", "Best match on your page (0-1)",
+                   "Closest section on your page", "Gap keywords under it", "Searches/mo"]
+REPEAT_HEADERS = ["Similarity (0-1)", "Section A", "Section B"]
 
 
 def gap_table(kd: dict, xlsx: bool = False) -> tuple[list[str], list[list]]:
@@ -46,9 +50,30 @@ def gap_table(kd: dict, xlsx: bool = False) -> tuple[list[str], list[list]]:
             ev = g.get("evidence") or {}
             row += [COVERAGE.get(g.get("coverage"), "-"), g.get("sim_user"), g.get("sim_comp"),
                     _join(ev.get("heading"), ev.get("text")),
-                    names.get(g.get("topic"), ""), g.get("variant_of") or ""]
+                    names.get(g.get("topic"), ""), g.get("variant_of") or "",
+                    FIT.get(g.get("fit_label"), "-"), _intent_note(g)]
         rows.append(row)
     return GAP_HEADERS + (SEM_HEADERS if on else []), rows
+
+
+def _intent_note(g: dict) -> str:
+    """The intent check never replaces DataForSEO's label: it only says when the text reads differently."""
+    if not g.get("intent_check"):
+        return ""
+    return f"Reads more {g['intent_check']} than {g.get('intent') or 'labelled'}"
+
+
+def section_rows(kd: dict) -> tuple[list[list], list[list]]:
+    """Competitor sections with no close match on your page, and sections on your page that repeat each other."""
+    sem = kd.get("semantic") or {}
+    if not sem.get("available"):
+        return [], []
+    miss = [[m["heading"], m["words"], m["text"], m["match"],
+             _join((m.get("closest") or {}).get("heading"), (m.get("closest") or {}).get("text")),
+             ", ".join(m["keywords"]), m["volume"]] for m in sem.get("missing_sections") or []]
+    reps = [[r["similarity"], _join(r["a"]["heading"], r["a"]["text"]), _join(r["b"]["heading"], r["b"]["text"])]
+            for r in sem.get("repeats") or []]
+    return miss, reps
 
 
 def _join(heading: str | None, text: str | None) -> str:
@@ -62,7 +87,8 @@ def _join(heading: str | None, text: str | None) -> str:
 def topic_rows(kd: dict) -> list[list]:
     sem = kd.get("semantic") or {}
     return [[t["label"], ", ".join(t["keywords"]), t["volume"], t["user_coverage"], t["competitor_coverage"],
-             t["gap_score"], COVERAGE[t["status"]], t["suggested_heading"], ", ".join(t["missing_keywords"])]
+             t["gap_score"], COVERAGE[t["status"]], t["suggested_heading"], ", ".join(t["missing_keywords"]),
+             FIT.get(t.get("fit_label"), "-")]
             for t in sem.get("clusters") or []] if sem.get("available") else []
 
 
@@ -154,7 +180,7 @@ def build_xlsx(run: dict) -> bytes:
     # Keyword gaps
     ws = wb.create_sheet("Keyword Gaps")
     headers, rows = gap_table(kd, xlsx=True)
-    _table(ws, headers, rows, [44, 18, 14, 18, 16, 14, 14, 16, 20, 12, 16, 70, 34, 30][: len(headers)],
+    _table(ws, headers, rows, [44, 18, 14, 18, 16, 14, 14, 16, 20, 12, 16, 70, 34, 30, 22, 30][: len(headers)],
            status_col=9 if len(headers) > len(GAP_HEADERS) else None)
     if not kd.get("available"):
         ws["A2"] = kd.get("note") or "Keyword data was not available for this audit."
@@ -163,10 +189,29 @@ def build_xlsx(run: dict) -> bytes:
     trows = topic_rows(kd)
     if trows:
         ws = wb.create_sheet("Topics")
-        _table(ws, TOPIC_HEADERS, trows, [36, 70, 14, 16, 18, 14, 12, 40, 50], status_col=7)
-        for row in ws.iter_rows(min_row=2, max_col=9):
+        _table(ws, TOPIC_HEADERS, trows, [36, 70, 14, 16, 18, 14, 12, 40, 50, 22], status_col=7)
+        for row in ws.iter_rows(min_row=2, max_col=10):
             for cell in row:
                 cell.alignment = Alignment(wrap_text=True, vertical="top")
+
+    # Missing sections and repeats (Phase 3c)
+    miss, reps = section_rows(kd)
+    if miss or reps:
+        ws = wb.create_sheet("Missing sections")
+        _table(ws, SECTION_HEADERS, miss, [34, 10, 70, 16, 60, 50, 14])
+        if not miss:
+            ws["A2"] = "Every competitor section has a close match on your page."
+        for row in ws.iter_rows(min_row=2, max_col=7):
+            for cell in row:
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
+        if reps:
+            start = ws.max_row + 3
+            ws.cell(row=start - 1, column=1, value="Sections on your page that repeat each other").font = Font(bold=True)
+            for j, h in enumerate(REPEAT_HEADERS, start=1):
+                ws.cell(row=start, column=j, value=h).font = Font(bold=True)
+            for i, r in enumerate(reps, start=start + 1):
+                for j, v in enumerate(r, start=1):
+                    ws.cell(row=i, column=j, value=v).alignment = Alignment(wrap_text=True, vertical="top")
 
     # Phrases
     ws = wb.create_sheet("Phrases")
@@ -246,7 +291,16 @@ def build_xlsx(run: dict) -> bytes:
             + ("Thresholds are provisional until calibrated." if (kd.get("semantic") or {}).get("provisional") else "")),
            ("Topics", "Gap keywords grouped by meaning (average-link clustering). Near-duplicates are folded under the "
                       "bigger keyword. Gap score (0 to 100) weighs the competitor's coverage lead, searches and "
-                      "relevance to the target keyword. Suggested headings are the competitor's own heading.")]
+                      "relevance to the target keyword. Suggested headings are the competitor's own heading."),
+           ("Fits this page?", "How close a keyword or topic is to what your page is about (its title, main heading, "
+                               "meta description and keyword). Better on another page: the competitor ranks for it, "
+                               "but it is far from your page's purpose, so cover it elsewhere and link to it."),
+           ("Intent check", "The keyword's text compared with example searches for each intent "
+                            "(app/intent_examples.toml). Shown only when it reads clearly differently from "
+                            "DataForSEO's label, which is never changed."),
+           ("Missing sections", "Competitor sections (by heading) whose text has no close match anywhere on your page "
+                                "and that relate to the keyword. Repeats: two sections on your page, under different "
+                                "headings, that say much the same thing.")]
           if (kd.get("semantic") or {}).get("available") else []),
         ("Difficulty", "DataForSEO keyword difficulty, 0 (easy) to 100 (hard)."),
         ("Search intent", "What the searcher wants: informational (learn), commercial (compare), transactional (buy), "
@@ -285,5 +339,10 @@ def build_csv_zip(run: dict) -> bytes:
         z.writestr("keyword-gaps.csv", _csv(gap_headers, gaps))
         if trows:
             z.writestr("topics.csv", _csv(TOPIC_HEADERS, trows))
+        miss, reps = section_rows(kd)
+        if miss:
+            z.writestr("missing-sections.csv", _csv(SECTION_HEADERS, miss))
+        if reps:
+            z.writestr("repeated-sections.csv", _csv(REPEAT_HEADERS, reps))
         z.writestr("metrics.csv", _csv(["What we checked", "You", "Competitor", "What it means", "Status"], metrics))
     return buf.getvalue()

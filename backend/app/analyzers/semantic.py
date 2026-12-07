@@ -14,11 +14,23 @@ vector by the configured embedding model (see core/embed.py); similarity = cosin
     at least `cluster_similarity`, and a keyword that matches nothing stays on its own. Each topic gets your
     coverage, the competitor's coverage (0 to 100), its relevance to the target keyword and a gap score.
 
+3c  Sections they have that you don't: competitor headings whose text has no close match anywhere on your page
+    (average best match below `section_missing_below`, and on topic: similarity to the target keyword at least
+    `section_relevance_min`). Plus pairs of sections on your page that say much the same thing (`repeat_similarity`).
+3d  Fits this page?: each gap compared with what your page is for (title, H1, meta description and the target
+    keyword). Good / Weak / Poor at `fit_good` and `fit_weak`; topics that fit poorly leave the actions with a
+    "better on another page" note. Intent check: each gap compared with example searches for each intent
+    (intent_examples.toml); when they point clearly (`intent_margin`) to another intent than DataForSEO's label, the
+    row gets a check mark. The label itself is never changed.
+
 No text is generated: topic names are their biggest keyword, suggested headings are the competitor's own heading.
 """
 from __future__ import annotations
 
 import math
+import tomllib
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -29,6 +41,37 @@ from . import gaps as gp
 LABELS = ("covered", "thin", "missing")
 WEIGHT = {"covered": 1.0, "thin": 0.5, "missing": 0.0}
 _FILLER = {"the", "a", "an", "for", "of", "in", "on", "and"}
+
+
+INTENT_FILE = Path(__file__).resolve().parents[1] / "intent_examples.toml"
+
+
+@lru_cache
+def intent_examples() -> dict[str, list[str]]:
+    with INTENT_FILE.open("rb") as f:
+        data = tomllib.load(f)
+    return {k: [str(x) for x in v] for k, v in data.items() if isinstance(v, list) and v}
+
+
+def fit_label(fit: float, sem: dict) -> str:
+    return "good" if fit >= sem["fit_good"] else "weak" if fit >= sem["fit_weak"] else "poor"
+
+
+def intent_guess(sims: dict[str, np.ndarray], k: int) -> dict[str, float]:
+    """Score per intent: the mean of the k closest examples."""
+    return {i: float(np.sort(v)[-k:].mean()) for i, v in sims.items() if len(v)}
+
+
+def page_purpose(page, keyword: str) -> str:
+    h1 = next((h["text"] for h in (page.headings or []) if h.get("level") == 1), "")
+    parts = [page.title, h1, page.meta_description, keyword]
+    seen, out = set(), []
+    for p in parts:
+        p = (p or "").strip().rstrip(".!?:;, ")
+        if p and p.lower() not in seen:
+            seen.add(p.lower())
+            out.append(p)
+    return ". ".join(out)
 
 
 def label(you: float, them: float, exact: bool, sem: dict) -> str:
@@ -112,10 +155,20 @@ def analyze(pages: dict, user_rows: list[dict], comp_rows: list[dict], keyword: 
         secs[r] = [s_ for s_ in all_secs if s_.kind == "body"] or all_secs
     kws = sorted({g["keyword"] for g in gaps} | {kw for kw, _ in top})
     target = keyword.strip().lower()
-    texts = [s.embed_text for s in secs["user"]] + [s.embed_text for s in secs["competitor"]] + kws + [target]
+    purpose = page_purpose(pages["user"], keyword)
+    examples = intent_examples()
+    ex_texts = [t for v in examples.values() for t in v]
+    texts = ([s.embed_text for s in secs["user"]] + [s.embed_text for s in secs["competitor"]] + kws
+             + ex_texts + [purpose, target])
     vecs = embedder.embed(texts)
-    nu, nc = len(secs["user"]), len(secs["competitor"])
-    su, sc, kv, tv = vecs[:nu], vecs[nu:nu + nc], vecs[nu + nc:nu + nc + len(kws)], vecs[-1]
+    nu, nc, nk = len(secs["user"]), len(secs["competitor"]), len(kws)
+    su, sc, kv = vecs[:nu], vecs[nu:nu + nc], vecs[nu + nc:nu + nc + nk]
+    ev_ = vecs[nu + nc + nk:nu + nc + nk + len(ex_texts)]
+    pv, tv = vecs[-2], vecs[-1]
+    ex_vecs, pos = {}, 0
+    for intent, items in examples.items():
+        ex_vecs[intent] = ev_[pos:pos + len(items)]
+        pos += len(items)
     kidx = {kw: i for i, kw in enumerate(kws)}
 
     def best(sv: np.ndarray, i: int) -> tuple[int | None, float]:
@@ -152,7 +205,16 @@ def analyze(pages: dict, user_rows: list[dict], comp_rows: list[dict], keyword: 
     rows: dict[str, dict] = {}
     for g in gaps:
         m = match[g["keyword"]]
-        rows[g["keyword"]] = {"coverage": m["user"], "sim_user": round(m["you"], 3), "sim_comp": round(m["them"], 3),
+        kvec = kv[kidx[g["keyword"]]]
+        fit = float(kvec @ pv)
+        scores = intent_guess({i: v @ kvec for i, v in ex_vecs.items()}, sem["intent_k"])
+        guess = max(scores, key=scores.get) if scores else None
+        given = (g.get("intent") or "").lower() or None
+        check = None
+        if guess and given and guess != given and scores[guess] - scores.get(given, 0.0) >= sem["intent_margin"]:
+            check = guess
+        rows[g["keyword"]] = {"fit": round(fit, 3), "fit_label": fit_label(fit, sem), "intent_check": check,
+                              "intent_guess": guess, "coverage": m["user"], "sim_user": round(m["you"], 3), "sim_comp": round(m["them"], 3),
                               "evidence": m["evidence"], "comp_evidence": m["comp_evidence"],
                               "relevance": round(m["relevance"], 3), "exact": m["exact"],
                               "variant_of": None, "topic": None}
@@ -207,6 +269,7 @@ def analyze(pages: dict, user_rows: list[dict], comp_rows: list[dict], keyword: 
         comp_heading = max(votes.items(), key=lambda kv_: kv_[1])[0] if votes else None
         your_section = max(mine.items(), key=lambda kv_: kv_[1])[0] if mine else None
         status = "covered" if user_cov >= 75 else "missing" if user_cov < 25 else "thin"
+        tfit = _weighted(members, lambda r: rows[r["keyword"]]["fit"])
         cid = len(clusters) + 1
         for kw in all_kws:
             rows[kw]["topic"] = cid
@@ -227,8 +290,14 @@ def analyze(pages: dict, user_rows: list[dict], comp_rows: list[dict], keyword: 
             "suggested_heading": comp_heading or heads[0][:1].upper() + heads[0][1:],
             "heading_from_competitor": comp_heading is not None,
             "your_section": your_section,
+            "fit": round(tfit, 3),
+            "fit_label": fit_label(tfit, sem),
+            "better_elsewhere": fit_label(tfit, sem) == "poor",
         })
     clusters.sort(key=lambda c: (c["single"], -c["gap_score"], -c["volume"]))
+
+    missing_sections = _missing_sections(secs, su, sc, tv, rows, gap_by_kw, sem)
+    repeats = _repeats(secs["user"], su, sem)
 
     counts = {lb: sum(1 for r in rows.values() if r["coverage"] == lb) for lb in LABELS}
     return {
@@ -242,5 +311,70 @@ def analyze(pages: dict, user_rows: list[dict], comp_rows: list[dict], keyword: 
         "counts": counts,
         "coverage": coverage,
         "clusters": clusters,
+        "missing_sections": missing_sections,
+        "repeats": repeats,
+        "page_purpose": purpose,
+        "fit_counts": {lb: sum(1 for r in rows.values() if r["fit_label"] == lb) for lb in ("good", "weak", "poor")},
+        "intent_checks": sum(1 for r in rows.values() if r["intent_check"]),
         "embedded": getattr(embedder, "stats", None),
     }
+
+
+def _missing_sections(secs: dict, su: np.ndarray, sc: np.ndarray, tv: np.ndarray, rows: dict, gap_by_kw: dict,
+                      sem: dict) -> list[dict]:
+    """Competitor headings whose text has no close match anywhere on your page (3c)."""
+    if len(sc) == 0:
+        return []
+    best = (sc @ su.T).max(axis=1) if len(su) else np.zeros(len(sc))
+    arg = (sc @ su.T).argmax(axis=1) if len(su) else None
+    by_head: dict[str, list[int]] = {}
+    for i, s_ in enumerate(secs["competitor"]):
+        if s_.heading:
+            by_head.setdefault(s_.heading, []).append(i)
+    out = []
+    for head, idx in by_head.items():
+        match = float(np.mean(best[idx]))
+        relevance = float(max(sc[i] @ tv for i in idx))
+        if match >= sem["section_missing_below"] or relevance < sem["section_relevance_min"]:
+            continue
+        top = max(idx, key=lambda i: best[i])
+        closest = secs["user"][int(arg[top])] if arg is not None else None
+        kws = sorted((kw for kw, r in rows.items() if (r.get("comp_evidence") or {}).get("heading") == head),
+                     key=lambda kw: -(gap_by_kw.get(kw, {}).get("search_volume") or 0))
+        out.append({
+            "heading": head,
+            "words": int(sum(len(secs["competitor"][i].text.split()) for i in idx)),
+            "text": _snippet(secs["competitor"][idx[0]], 220),
+            "match": round(match, 3),
+            "relevance": round(relevance, 3),
+            "closest": {"heading": closest.heading, "text": _snippet(closest, 120),
+                        "similarity": round(float(best[top]), 3)} if closest else None,
+            "keywords": kws,
+            "volume": int(sum(gap_by_kw.get(kw, {}).get("search_volume") or 0 for kw in kws)),
+        })
+    out.sort(key=lambda m: (-m["volume"], m["match"], -m["words"]))
+    return out[: sem["section_max"]]
+
+
+def _repeats(user_secs: list[Section], su: np.ndarray, sem: dict) -> list[dict]:
+    """Pairs of sections on your page, under different headings, that say much the same thing (3c)."""
+    if len(su) < 2:
+        return []
+    sim = su @ su.T
+    seen, out = set(), []
+    pairs = sorted(((float(sim[i, j]), i, j) for i in range(len(su)) for j in range(i + 1, len(su))
+                    if sim[i, j] >= sem["repeat_similarity"]), reverse=True)
+    for v, i, j in pairs:
+        a, b = user_secs[i], user_secs[j]
+        if a.heading == b.heading:
+            continue
+        key = tuple(sorted((a.heading, b.heading)))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"similarity": round(v, 3),
+                    "a": {"heading": a.heading, "text": _snippet(a, 120)},
+                    "b": {"heading": b.heading, "text": _snippet(b, 120)}})
+        if len(out) >= 5:
+            break
+    return out

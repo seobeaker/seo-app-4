@@ -300,3 +300,84 @@ def test_export_joins_heading_and_text():
     from app.export import _join
     assert _join("Enjoy the security of super.", "When you're self-employed") == "Enjoy the security of super. When you're self-employed"
     assert _join("How to pay", "Join today") == "How to pay: Join today" and _join("", "Text") == "Text"
+
+
+# ---- 3c: missing and repeated sections ----------------------------------------------------------------------------
+def test_missing_sections_are_far_from_your_page_and_on_topic(emb):
+    r = run_analysis(emb)
+    heads = {h["text"] for h in COMPETITOR.headings}
+    assert r["missing_sections"], "the ATO and 'have to pay' sections have nothing close on the user page"
+    for m in r["missing_sections"]:
+        assert m["heading"] in heads
+        assert m["match"] < SEM["section_missing_below"] and m["relevance"] >= SEM["section_relevance_min"]
+        assert m["closest"]["heading"] in {h["text"] for h in USER.headings}
+        assert m["volume"] == sum(g["search_volume"] for g in COMP_ROWS if g["keyword"] in m["keywords"])
+    assert len(r["missing_sections"]) <= SEM["section_max"]
+    # A section the user page already says, word for word, is not missing.
+    copy = page("user", USER.title, list(heads), [[l] for l in COMPETITOR.text.split("\n") if l not in heads])
+    assert run_analysis(emb, user=copy)["missing_sections"] == []
+
+
+def test_repeats_need_different_headings(emb):
+    same = "Sole traders choose how much super to pay and when to pay it each year."
+    user = page("user", USER.title, ["Paying super", "How much super", "Our funds"],
+                [[same], [same + " Really."], ["Our balanced option invests in shares and property."]])
+    reps = run_analysis(emb, user=user)["repeats"]
+    assert len(reps) == 1 and {reps[0]["a"]["heading"], reps[0]["b"]["heading"]} == {"Paying super", "How much super"}
+    assert reps[0]["similarity"] >= SEM["repeat_similarity"]
+    assert run_analysis(emb)["repeats"] == []
+
+
+# ---- 3d: fit and intent check -------------------------------------------------------------------------------------
+def test_page_purpose_joins_title_h1_meta_and_keyword():
+    p = Page(role="user", url="u", title="Super | Acme.", meta_description="Super for sole traders.",
+             headings=[{"level": 1, "text": "super | acme"}], text="")
+    assert sm.page_purpose(p, "super for sole traders") == "Super | Acme. Super for sole traders"
+
+
+def test_fit_labels_and_better_elsewhere(emb):
+    r = run_analysis(emb)
+    assert sm.fit_label(SEM["fit_good"], SEM) == "good" and sm.fit_label(SEM["fit_weak"], SEM) == "weak"
+    assert sm.fit_label(SEM["fit_weak"] - 0.01, SEM) == "poor"
+    assert r["rows"]["super for sole traders"]["fit_label"] == "good"
+    assert r["rows"]["quantum chromodynamics lattice"]["fit_label"] == "poor"
+    for t in r["clusters"]:
+        assert t["better_elsewhere"] == (t["fit_label"] == "poor")
+    assert sum(r["fit_counts"].values()) == len(r["rows"])
+
+
+def test_intent_check_only_flags_clear_differences(emb):
+    sims = {"informational": np.array([0.9, 0.1, 0.8]), "transactional": np.array([0.2, 0.3])}
+    assert sm.intent_guess(sims, 2) == pytest.approx({"informational": 0.85, "transactional": 0.25})
+    cr = rows([("buy super online", 100, 10, 3), ("what is super", 100, 10, 3)])
+    cr[0]["intent"] = "informational"          # DataForSEO's label, deliberately off
+    cr[1]["intent"] = None                      # no label: never flagged
+    r = sm.analyze({"user": USER, "competitor": COMPETITOR}, USER_ROWS, cr, "super", emb, get_rules())
+    for kw, row in r["rows"].items():
+        assert row["intent_check"] in (None, row["intent_guess"])
+    assert r["rows"]["what is super"]["intent_check"] is None
+    assert r["intent_checks"] == sum(1 for x in r["rows"].values() if x["intent_check"])
+    assert set(sm.intent_examples()) == {"informational", "commercial", "transactional", "navigational"}
+
+
+def test_actions_move_poor_fit_topics_and_add_sections():
+    from app.scoring.actions import build_actions
+    rules = get_rules()
+    view = {"metrics": {"words": 1000, "keyword_density": 1.0, "in_title": True, "in_h1": True, "in_meta": True}}
+
+    def topic(i, fit, heading):
+        return {"id": i, "label": f"topic {i}", "keywords": [f"kw {i}"], "primary_keywords": [f"kw {i}"],
+                "single": True, "volume": 500, "difficulty": [10, 10], "user_coverage": 0, "competitor_coverage": 80,
+                "gap_score": 50 + i, "status": "missing", "suggested_heading": heading, "heading_from_competitor": True,
+                "your_section": None, "fit": 0.6, "fit_label": fit, "better_elsewhere": fit == "poor"}
+
+    topics = [topic(1, "good", "Heading A"), topic(2, "poor", "Heading B")]
+    secs = [{"heading": h, "words": 100, "text": "t", "match": 0.3, "relevance": 0.5, "keywords": [],
+             "volume": 0, "closest": None} for h in ("Heading A", "S1", "S2", "S3", "S4")]
+    acts = build_actions(view, view, [], "kw", rules, topics, secs)
+    kinds = [a["kind"] for a in acts]
+    assert kinds.count("cluster") == 1 and acts[kinds.index("cluster")]["topic"] == 1
+    assert kinds.count("elsewhere") == 1 and acts[kinds.index("elsewhere")]["topics"] == [2]
+    sec = [a for a in acts if a["kind"] == "section"]
+    assert len(sec) == rules["actions"]["max_section_actions"]
+    assert all(a["heading"] != "Heading A" for a in sec)   # already a topic action

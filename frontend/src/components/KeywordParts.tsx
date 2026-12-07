@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { nf } from "../lib/format";
-import type { Action, Coverage, GapRow, Group, KeywordData, Role, Topic } from "../types";
+import type { Action, Coverage, FitLabel, GapRow, Group, KeywordData, Role, Topic } from "../types";
 import { ROLE_NAME } from "./ReportParts";
 
 const GROUPS: Group[] = ["short", "medium", "long"];
@@ -11,6 +11,7 @@ const IN_COPY_CLS = { yes: "ok", partly: "warn", no: "bad" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const COVERAGE: Record<Coverage, string> = { covered: "Covered", thin: "Thin", missing: "Missing" };
 const COVERAGE_CLS: Record<Coverage, string> = { covered: "ok", thin: "warn", missing: "bad" };
+const FIT: Record<FitLabel, string> = { good: "Good fit", weak: "Weak fit for this page", poor: "Better on another page" };
 const sim = (v: number | undefined) => (v == null ? "–" : v.toFixed(2));
 
 /** Stacked bars: how each page's ranked keywords split into Short / Medium / Long. */
@@ -95,7 +96,10 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
                 {meaning && g.evidence && (
                   <div className="evidence" title={`${g.evidence.heading ? g.evidence.heading + ": " : ""}${g.evidence.text}`}>
                     <span className="lbl">Closest on your page:</span> {g.evidence.heading && <b>{g.evidence.heading}</b>} {g.evidence.text}
-                  </div>)}</td>
+                  </div>)}
+                {meaning && g.fit_label && g.fit_label !== "good" && (
+                  <div className={`fitnote ${g.fit_label}`} title={`Closeness to what your page is about: ${sim(g.fit)} (0 to 1)`}>
+                    {FIT[g.fit_label]}</div>)}</td>
               <td className="num">{nf(g.search_volume)}</td>
               <td className="num"><Difficulty v={g.difficulty} /></td>
               <td className="num">{g.competitor_rank ?? "–"} / {g.user_rank ?? <span className="no" title="Not ranking in the top 100">–</span>}</td>
@@ -103,7 +107,9 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
                 ? <span className={`tag st-${COVERAGE_CLS[g.coverage]}`} title={g.exact ? "The exact phrase is on your page" : undefined}>{COVERAGE[g.coverage]}</span>
                 : <span className={`tag st-${IN_COPY_CLS[g.in_copy]}`}>{IN_COPY[g.in_copy]}</span>}</td>
               {meaning && <td className="num mono">{sim(g.sim_user)} / {sim(g.sim_comp)}</td>}
-              <td>{g.intent ? <span className={`tag it-${g.intent}`}>{cap(g.intent)}</span> : "–"}</td>
+              <td>{g.intent ? <span className={`tag it-${g.intent}`}>{cap(g.intent)}</span> : "–"}
+                {g.intent_check && <span className="icheck" title={`Intent check: the wording reads more ${g.intent_check} than ${g.intent ?? "labelled"}. DataForSEO's label is kept; worth a look at the search results.`}>
+                  reads {g.intent_check}?</span>}</td>
             </tr>
           ))}</tbody>
         </table></div>
@@ -115,6 +121,8 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
           in the top 100 where yours doesn't rank, or ranks below position {kd.weak_rank ?? 20}. Rank – = not in the top 100.
           {meaning && <> In your copy? compares meaning, not just words: Covered = your closest section matches about as well as the
             competitor's (or the exact phrase is there), Thin = theirs matches clearly better, Missing = nothing on your page comes close.
+            {" Weak fit / Better on another page: the keyword is far from what your page is about (title, main heading and keyword)."}
+            {" A \"reads … ?\" note means the wording suggests a different intent from DataForSEO's label; the label itself is not changed."}
             {kd.semantic?.provisional && " The cut-offs are provisional until they are calibrated on hand-labelled rows."}</>}
           {(kd.gap_total ?? 0) > (kd.gaps?.length ?? 0) && ` The report keeps the ${nf(kd.gaps?.length)} biggest of ${nf(kd.gap_total)} gaps.`}
         </span>
@@ -142,7 +150,7 @@ export function ActionCards({ actions }: { actions: Action[] }) {
             {a.volume != null && <span className="small" style={{ margin: 0 }}>{nf(a.volume)} searches/mo{a.difficulty != null ? ` · difficulty ${a.difficulty}` : ""}</span>}</div>
           <h3>{a.title}</h3>
           <p>{a.detail}</p>
-          {a.kind === "cluster" && a.keywords.length > 0 && (
+          {["cluster", "section", "elsewhere"].includes(a.kind) && a.keywords.length > 0 && (
             <div className="wchips sm">{a.keywords.slice(0, 8).map((k) => <span key={k} className="wchip">{k}</span>)}
               {a.keywords.length > 8 && <span className="small" style={{ margin: 0 }}>+{a.keywords.length - 8} more</span>}</div>
           )}
@@ -177,13 +185,16 @@ export function TopicClusters({ kd, actions }: { kd: KeywordData; actions: Actio
 
 function TopicCard({ t, action }: { t: Topic; action?: Action }) {
   const d = t.difficulty;
+  const away = t.better_elsewhere;
   const tone = t.gap_score >= 50 ? "hi" : t.gap_score >= 20 ? "mid" : "lo";
   return (
-    <div className="topic">
+    <div className={`topic${away ? " away" : ""}`}>
       <div className="ttop">
         <div><h3>{cap(t.label)}</h3>
           <div className="small" style={{ margin: 0 }}>{nf(t.keywords.length)} keyword{t.keywords.length === 1 ? "" : "s"} · {nf(t.volume)} searches/mo
-            {d ? ` · difficulty ${d[0] === d[1] ? d[0] : `${d[0]} to ${d[1]}`}` : ""}</div></div>
+            {d ? ` · difficulty ${d[0] === d[1] ? d[0] : `${d[0]} to ${d[1]}`}` : ""}</div>
+          {t.fit_label && <span className={`fitnote ${t.fit_label}`} title={`Fits this page? Closeness to what your page is about: ${sim(t.fit)} (0 to 1)`}>
+            {t.fit_label === "good" ? "Fits this page" : FIT[t.fit_label]}</span>}</div>
         <div className={`gapscore ${tone}`} title="Gap score: the competitor's coverage lead, weighted by searches and relevance to your keyword">
           <b>{t.gap_score}</b><span>gap score</span></div>
       </div>
@@ -195,10 +206,45 @@ function TopicCard({ t, action }: { t: Topic; action?: Action }) {
         <span key={k} className={`wchip${t.missing_keywords.includes(k) ? " miss" : ""}`}>{k}</span>))}
         {t.keywords.length > 8 && <span className="small" style={{ margin: 0 }}>+{t.keywords.length - 8} more</span>}</div>
       <div className="tact">
-        {action ? <><span className="pr">{action.priority} priority</span><b>{action.title}</b></>
+        {away && t.status !== "covered" ? <><span className="pr muted">Better on another page</span>
+            <b>The competitor ranks for this, but it is far from what your page is about. Cover it on another page and link to it.</b></>
+          : action ? <><span className="pr">{action.priority} priority</span><b>{action.title}</b></>
           : <><span className="pr muted">{t.status === "covered" ? "No new section needed" : "Below the top actions"}</span>
             <b>{t.status === "covered" ? "Your page covers this about as well as the competitor." : `Suggested heading: "${t.suggested_heading}"`}</b></>}
       </div>
+    </div>
+  );
+}
+
+/** Competitor sections with no close match on your page, and sections on your page that repeat each other (3c). */
+export function MissingSections({ kd }: { kd: KeywordData }) {
+  const miss = kd.semantic?.missing_sections ?? [];
+  const reps = kd.semantic?.repeats ?? [];
+  return (
+    <div className="msecs">
+      {miss.length === 0 ? <p className="small">Every competitor section on this topic has a close match on your page.</p>
+        : miss.map((m) => (
+          <div className="msec" key={m.heading}>
+            <div className="ttop"><h3>{m.heading}</h3>
+              <span className="small mono" style={{ margin: 0 }} title="Best match with any section of your page (0 to 1)">match {sim(m.match)}</span></div>
+            <p className="small" style={{ margin: 0 }}>{nf(m.words)} words on the competitor's page{m.volume ? ` · ${nf(m.volume)} searches/mo` : ""}</p>
+            <p className="quote" title={m.text}>{m.text}</p>
+            {m.closest && <div className="evidence" title={`${m.closest.heading}: ${m.closest.text}`}>
+              <span className="lbl">Closest on your page:</span> {m.closest.heading && <b>{m.closest.heading}</b>} {m.closest.text}</div>}
+            {m.keywords.length > 0 && <div className="wchips sm">{m.keywords.slice(0, 6).map((k) => <span key={k} className="wchip miss">{k}</span>)}
+              {m.keywords.length > 6 && <span className="small" style={{ margin: 0 }}>+{m.keywords.length - 6} more</span>}</div>}
+          </div>))}
+      {reps.length > 0 && (
+        <div className="msec reps">
+          <h3>Sections on your page that repeat each other</h3>
+          <p className="small" style={{ margin: 0 }}>These say much the same thing under different headings. Merge them, or give one a different job.</p>
+          {reps.map((r, i) => (
+            <div className="rep" key={i}>
+              <span className="mono small" style={{ margin: 0 }}>{sim(r.similarity)}</span>
+              <div title={r.a.text}><b>{r.a.heading || "(no heading)"}</b> {r.a.text}</div>
+              <div title={r.b.text}><b>{r.b.heading || "(no heading)"}</b> {r.b.text}</div>
+            </div>))}
+        </div>)}
     </div>
   );
 }

@@ -41,6 +41,14 @@ three lines to paste into `backend/app/rules.toml` under `[semantic]` (then set 
 **Pass mark:** at least 80% agreement, with no label on more than 70% of the app's rows. If the local model can't
 reach it, the next step is trying `EMBEDDING_PROVIDER=openai` on the same sheets, before changing anything else.
 
+## Sections, fit and intent (3c, 3d)
+
+Also provisional, checked by eye for now: `section_missing_below` 0.55, `section_relevance_min` 0.30,
+`repeat_similarity` 0.90, `fit_good` 0.50, `fit_weak` 0.35, `intent_k` 5, `intent_margin` 0.05. If the "Sections the
+competitor has that you don't" card lists sections you clearly cover, lower `section_missing_below`; if useful
+keywords show "Better on another page", lower `fit_weak`. If the intent check flags too much, raise `intent_margin` or
+add better examples to `intent_examples.toml`.
+
 ## Topic clusters
 
 Clusters use `cluster_similarity` (0.70) and near-duplicates `duplicate_similarity` (0.93), both provisional too.

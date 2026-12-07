@@ -1,0 +1,42 @@
+# Example searches for each search intent, used by the intent check (Phase 3d).
+# The app compares each gap keyword with these by meaning. When the closest examples point to a different intent
+# than DataForSEO's label, the report shows a "check" mark next to the label. It never changes the label.
+# Add or remove examples freely, especially from your own niches; a few dozen per intent is plenty.
+
+informational = [
+  "what is superannuation", "how does super work", "how to make super contributions", "do i have to pay super",
+  "is super compulsory for sole traders", "how much super should i have", "what are concessional contributions",
+  "how long is a midi dress", "how to style a midi dress for winter", "what shoes to wear with a dress",
+  "how to wash linen", "what is a sole trader", "difference between abn and acn", "tax benefits of self employment",
+  "how to claim a tax deduction", "what is the super guarantee rate", "when can i access my super",
+  "why is my internet slow", "how to fix a leaking tap", "can i work while on a student visa",
+  "how much does it cost to build a house", "symptoms of vitamin d deficiency", "how to start a small business",
+  "what does etf mean", "how to choose a mortgage", "is coffee bad for you",
+]
+
+commercial = [
+  "best super funds australia", "best super fund for self employed", "compare super funds", "top rated midi dresses",
+  "best linen dresses", "midi dress vs maxi dress", "best accounting software for sole traders",
+  "xero vs myob", "best credit card australia", "best laptop for students", "cheapest health insurance",
+  "industry super fund reviews", "hostplus vs australian super", "best running shoes for flat feet",
+  "top project management tools", "best home loan rates", "best mattress 2026", "best phone plans",
+  "affordable wedding guest dresses", "super fund fees comparison", "best online bank account",
+  "reviews of meal kit delivery", "best budget hotels sydney", "most reliable small suv",
+]
+
+transactional = [
+  "buy midi dress online", "midi dress sale", "join a super fund", "open a super account online",
+  "sign up for xero", "book a tax agent appointment", "order business cards", "buy linen dress australia",
+  "free shipping dresses", "discount code for running shoes", "apply for home loan", "get car insurance quote",
+  "download myob", "subscribe to meal kit", "rent a car melbourne airport", "book flights to bali",
+  "consolidate super online", "make a personal super contribution", "pay super online", "shop red midi dress",
+  "cheap phone plans sign up", "order flowers same day delivery", "hire a bookkeeper", "register an abn",
+]
+
+navigational = [
+  "australian super login", "caresuper login", "hostplus member online", "ato online services",
+  "mygov login", "rest super contact", "xero login", "commbank netbank", "asos midi dress",
+  "the iconic dresses", "myob support", "ato sole trader", "ato super guarantee page",
+  "aware super phone number", "hesta contact us", "service nsw", "medicare online account",
+  "linkedin jobs", "seek jobs", "officeworks business cards", "kmart dresses", "uniqlo linen",
+]

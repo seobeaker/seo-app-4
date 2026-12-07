@@ -6,12 +6,14 @@ setup as seo-app-1 to seo-app-3.
 
 ![Report (sample pages)](docs/screenshot.png)
 
-**Status: Phase 3a + 3b** (content analysis, keyword data and meaning matching). Both pages' ranked keywords come
+**Status: Phase 3** (content analysis, keyword data and meaning matching, 3a to 3d). Both pages' ranked keywords come
 from DataForSEO, with keyword gaps, search intent, difficulty, rule-based actions and Excel / CSV export. Phase 3
 adds a small local model that compares keywords with page sections by meaning: "In your copy?" says Covered, Thin or
-Missing with the closest section as evidence, gaps are grouped into topics, and actions are written per topic. Next:
-sections the competitor has that you don't, and a "Fits this page?" check (3c, 3d). Comparing runs, tracking action
-status, cannibalisation and internal links are Phase 4.
+Missing with the closest section as evidence, gaps are grouped into topics, and actions are written per topic. It
+also lists the competitor's sections that have nothing close on your page, sections on your page that repeat each
+other, a "Fits this page?" note for gaps and topics that belong on another page, and an intent check that flags
+keywords whose wording reads differently from DataForSEO's intent label (the label is never changed). Comparing runs,
+tracking action status, cannibalisation and internal links are Phase 4.
 
 ## What it does
 
@@ -97,6 +99,9 @@ If the model can't load, the report says so and falls back to word matching (Yes
 `.env` options: `EMBEDDING_PROVIDER=local` (default), `openai` (with `OPENAI_API_KEY`, about $0.0004 an audit) or
 `off`. Markets in other languages use `paraphrase-multilingual-MiniLM-L12-v2` (about 220 MB).
 
+"Fits this page?" compares each keyword with your page's purpose (title, main heading, meta description and keyword).
+The intent check compares it with the example searches in `backend/app/intent_examples.toml`, which you can edit.
+
 To tune the Covered / Thin / Missing cut-offs, use **Download labelling sheet** at the bottom of a report: see
 [docs/CALIBRATION.md](docs/CALIBRATION.md).
 
@@ -121,7 +126,7 @@ the `./data:/data` line in `docker-compose.yml` to that folder, for example
 # backend (Python 3.12)
 cd backend && python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest                                    # 66 tests, no network (a stand-in embedder replaces the model)
+pytest                                    # 73 tests, no network (a stand-in embedder replaces the model)
 uvicorn app.main:app --reload --port 8004
 
 # frontend (Node 22)

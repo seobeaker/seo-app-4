@@ -143,7 +143,10 @@ export interface GapRow {
   /** Meaning matching (report version 4+, when it ran). */
   coverage?: Coverage; sim_user?: number; sim_comp?: number; evidence?: Evidence | null; comp_evidence?: Evidence | null;
   relevance?: number; exact?: boolean; variant_of?: string | null; topic?: number | null;
+  /** Phase 3d: how close the keyword is to the page's purpose, and an intent check that never replaces `intent`. */
+  fit?: number; fit_label?: FitLabel; intent_check?: string | null; intent_guess?: string | null;
 }
+export type FitLabel = "good" | "weak" | "poor";
 export type Coverage = "covered" | "thin" | "missing";
 export interface Evidence { kind: string; heading: string; text: string; similarity: number }
 export interface Topic {
@@ -151,10 +154,18 @@ export interface Topic {
   difficulty: [number, number] | null; user_coverage: number; competitor_coverage: number; relevance: number;
   gap_score: number; status: Coverage; missing_keywords: string[]; suggested_heading: string;
   heading_from_competitor: boolean; your_section: string | null;
+  fit?: number; fit_label?: FitLabel; better_elsewhere?: boolean;
 }
+export interface MissingSection {
+  heading: string; words: number; text: string; match: number; relevance: number;
+  closest: { heading: string; text: string; similarity: number } | null; keywords: string[]; volume: number;
+}
+export interface Repeat { similarity: number; a: { heading: string; text: string }; b: { heading: string; text: string } }
 export interface SemanticData {
   available: boolean; note?: string; model?: string; provisional?: boolean;
   thresholds?: Record<string, number>; counts?: Record<Coverage, number>; clusters?: Topic[];
+  missing_sections?: MissingSection[]; repeats?: Repeat[]; page_purpose?: string;
+  fit_counts?: Record<FitLabel, number>; intent_checks?: number;
 }
 export interface TabSummary { count: number; volume: number; intent_mix: { intent: string; share: number }[]; advice: string }
 export interface LengthMix { total: number; groups: Record<Group, { keywords: number; volume: number; share: number }> }
@@ -176,5 +187,5 @@ export interface KeywordData {
 export interface Action {
   id: number; kind: string; priority: "High" | "Medium" | "Low"; title: string; detail: string;
   keywords: string[]; volume: number | null; difficulty: number | null;
-  topic?: number; heading?: string | null; gap_score?: number;
+  topic?: number; heading?: string | null; gap_score?: number; topics?: number[];
 }
