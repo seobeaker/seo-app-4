@@ -83,13 +83,17 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
         <div className="tw"><table>
           <thead><tr><th>Keyword</th><th>Group</th><th className="num">Searches/mo</th><th className="num">Difficulty</th>
             <th className="num comp-h">Competitor rank</th><th className="num you-h">Your rank</th><th>In your copy?</th>
-            {meaning && <><th className="num" title="Similarity of the keyword with the closest section of each page (0 to 1)">Match: you / them</th><th>Closest section on your page</th></>}
+            {meaning && <th className="num" title="Similarity of the keyword with the closest section of each page (0 to 1)">Match: you / them</th>}
             <th>Search intent</th></tr></thead>
           <tbody>{rows.slice(0, shown).map((g) => (
             <tr key={g.keyword}>
               <td className="kw">{g.keyword}
                 {variants.has(g.keyword) && <div className="variants" title={variants.get(g.keyword)!.join(", ")}>
-                  + {variants.get(g.keyword)!.join(", ")}</div>}</td>
+                  + {variants.get(g.keyword)!.join(", ")}</div>}
+                {meaning && g.evidence && (
+                  <div className="evidence" title={`${g.evidence.heading ? g.evidence.heading + ": " : ""}${g.evidence.text}`}>
+                    <span className="lbl">Closest on your page:</span> {g.evidence.heading && <b>{g.evidence.heading}</b>} {g.evidence.text}
+                  </div>)}</td>
               <td>{cap(g.group)}</td>
               <td className="num">{nf(g.search_volume)}</td>
               <td className="num"><Difficulty v={g.difficulty} /></td>
@@ -98,10 +102,7 @@ export function GapTabs({ kd }: { kd: KeywordData }) {
               <td>{meaning && g.coverage
                 ? <span className={`tag st-${COVERAGE_CLS[g.coverage]}`} title={g.exact ? "The exact phrase is on your page" : undefined}>{COVERAGE[g.coverage]}</span>
                 : <span className={`tag st-${IN_COPY_CLS[g.in_copy]}`}>{IN_COPY[g.in_copy]}</span>}</td>
-              {meaning && <>
-                <td className="num mono">{sim(g.sim_user)} / {sim(g.sim_comp)}</td>
-                <td className="evidence">{g.evidence ? <>{g.evidence.heading && <b>{g.evidence.heading} </b>}<span>{g.evidence.text}</span></> : "–"}</td>
-              </>}
+              {meaning && <td className="num mono">{sim(g.sim_user)} / {sim(g.sim_comp)}</td>}
               <td>{g.intent ? <span className={`tag it-${g.intent}`}>{cap(g.intent)}</span> : "–"}</td>
             </tr>
           ))}</tbody>

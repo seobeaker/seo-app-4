@@ -367,8 +367,10 @@ a.ghost { text-decoration: none; }
 /* Phase 3: meaning matching */
 .variants { font-size: 12px; color: var(--fg-3); font-weight: 400; margin-top: 2px; }
 td.mono { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
-td.evidence { min-width: 260px; max-width: 420px; font-size: 13px; color: var(--fg-2); }
-td.evidence b { color: var(--fg); font-weight: 600; }
+td.kw .evidence { margin-top: 4px; max-width: 560px; font-size: 12.5px; font-weight: 400; line-height: 1.45; color: var(--fg-2);
+  white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+td.kw .evidence .lbl { color: var(--fg-3); }
+td.kw .evidence b { color: var(--fg); font-weight: 600; }
 .topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 14px; margin-top: 16px; }
 .topic { border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .topic.loose { border-style: dashed; }

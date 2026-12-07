@@ -104,7 +104,12 @@ def analyze(pages: dict, user_rows: list[dict], comp_rows: list[dict], keyword: 
         pool[r["keyword"]] = max(pool.get(r["keyword"], 0), r.get("search_volume") or 0)
     top = sorted(pool.items(), key=lambda kv: (-kv[1], kv[0]))[: k["coverage_top"]]
 
-    secs = {r: split_page(pages[r], sem["section_words"], sem["max_sections"]) for r in ("user", "competitor")}
+    # Keywords are matched against body text only (each piece carries its heading). A title, meta description or
+    # bare heading names a topic without answering it, so it can't count as covering a search.
+    secs = {}
+    for r in ("user", "competitor"):
+        all_secs = split_page(pages[r], sem["section_words"], sem["max_sections"])
+        secs[r] = [s_ for s_ in all_secs if s_.kind == "body"] or all_secs
     kws = sorted({g["keyword"] for g in gaps} | {kw for kw, _ in top})
     target = keyword.strip().lower()
     texts = [s.embed_text for s in secs["user"]] + [s.embed_text for s in secs["competitor"]] + kws + [target]

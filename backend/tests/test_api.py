@@ -45,7 +45,11 @@ def test_full_run_saved_and_reopened(client):
     assert all(g["in_copy"] in {"yes", "partly", "no"} and g["group"] in {"short", "medium", "long"} for g in kd["gaps"])
     assert all(g["difficulty"] is not None and g["intent"] for g in kd["gaps"])  # filled by the follow-up lookups
     assert rep["actions"] and {a["priority"] for a in rep["actions"]} <= {"High", "Medium", "Low"}
-    assert any(a["kind"] == "cluster" for a in rep["actions"])
+    # Topic actions follow the meaning-matching topics: one per topic with a gap (none when all are covered).
+    topics = kd["semantic"]["clusters"]
+    want = {t["id"] for t in topics if t["status"] != "covered" and t["gap_score"] > 0}
+    got = {a["topic"] for a in rep["actions"] if a["kind"] == "cluster"}
+    assert got <= want and len(got) == min(len(want), 5)
     ranked = next(r for r in rep["metrics_table"] if r["key"] == "ranked")
     assert ranked["competitor"] == kd["ranked"]["competitor"]
     assert rep["verdict"] and len(rep["stats"]) == 3

@@ -112,9 +112,9 @@ long = "Quickest wins: answer them in copy blocks or short Q&A on this page."
 # from the embedding model in .env. PROVISIONAL: set before calibration on hand-labelled rows (see
 # docs/CALIBRATION.md). The numbers belong to one model; re-calibrate after changing EMBEDDING_MODEL.
 provisional = true
-missing_below = 0.35           # Missing: your best section matches the keyword less than this
-covered_margin = 0.07          # Covered: your best match is within this of the competitor's best match ...
-covered_at = 0.70              # ... or at least this high, whatever the competitor scores
+missing_below = 0.40           # Missing: your best section matches the keyword less than this (was 0.35)
+covered_margin = 0.03          # Covered: your best match is within this of the competitor's best match ... (was 0.07)
+covered_at = 0.75              # ... or at least this high, whatever the competitor scores (was 0.70)
 section_words = 120            # sections are cut into pieces of about this many words (the model reads ~200)
 max_sections = 250             # most page pieces embedded per page
 cluster_similarity = 0.70      # topic clusters: average similarity needed to join a group
