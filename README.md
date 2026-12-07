@@ -31,8 +31,7 @@ naturally, Word variety), each marked Ahead / On par / Behind with one thing to 
 number on a small scale: closer to 1 = more natural); side-by-side metrics with plain statuses; the **Word bank**
 (different words used, how much of the page its top 10 words take up, the most-repeated words with every over-used
 word outlined, and one **Show the maths** toggle with the Zipf chart, alpha and R² and the score breakdown);
-**Short vs long searches** each page ranks for (stacked bars, Short = 1 to 2 words, Medium = 3, Long = 4+);
-**Keyword gaps** in tabs (All / Short / Medium / Long) with searches a month, difficulty, both ranks, whether the
+**Keyword gaps** in tabs (All / Short = 1 to 2 words / Medium = 3 / Long = 4+) with searches a month, difficulty, both ranks, whether the
 phrase is already in your copy and search intent; most-used phrases; **Recommended actions** (High / Medium / Low
 cards made by fixed rules); notes; and a method footer that says how and when each page was read (with the exact text it read).
 
