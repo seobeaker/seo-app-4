@@ -20,6 +20,14 @@ export function ScoreBox({ role, score, word }: { role: Role; score: Score; word
 const PILL: Record<string, string> = { Ahead: "ok", "On par": "warn", Behind: "bad" };
 
 const GROUP_NAME = { length: "Length and depth", reading: "How it reads", keyword: "Keyword and basics" } as const;
+const GROUP_ASK = { length: "Is there enough on the page?", reading: "Does it read like connected writing?", keyword: "Is the keyword where Google looks?" } as const;
+
+/** "4 behind, 1 quick fix" for a group header; "All on par" when nothing needs work. */
+function groupCount(rs: MetricRow[]): string {
+  const behind = rs.filter((r) => r.status === "Behind").length, fix = rs.filter((r) => r.status === "Quick fix").length;
+  const parts = [behind && `${behind} behind`, fix && `${fix} quick fix${fix > 1 ? "es" : ""}`].filter(Boolean);
+  return parts.length ? parts.join(", ") : "Nothing to fix";
+}
 
 /** One comparison table in three groups (the verdict's check cards merged in): numbers, one status, what to do. */
 export function CompareTable({ rows }: { rows: MetricRow[] }) {
@@ -28,9 +36,12 @@ export function CompareTable({ rows }: { rows: MetricRow[] }) {
   return (
     <div className="tw"><table className="cmp">
       <thead><tr><th>What we checked</th><th className="num you-h">You</th><th className="num comp-h">Competitor</th><th>Status</th><th>What to do</th></tr></thead>
-      {groups.map(([g, rs]) => rs.length > 0 && (
-        <tbody key={g}>
-          <tr className="grp"><th colSpan={5} scope="colgroup">{GROUP_NAME[g]}</th></tr>
+      {groups.filter(([, rs]) => rs.length > 0).map(([g, rs], i) => (
+        <tbody key={g} className={`g-${g}`}>
+          {i > 0 && <tr className="gap" aria-hidden="true"><td colSpan={5} /></tr>}
+          <tr className="grp"><th colSpan={5} scope="colgroup">
+            <span className="gname">{i + 1}. {GROUP_NAME[g]}</span><span className="gask">{GROUP_ASK[g]}</span>
+            <span className="gcount">{groupCount(rs)}</span></th></tr>
           {rs.map((m) => (
             <tr key={m.key}>
               <td className="kw"><span title={m.meaning}>{m.label}</span>

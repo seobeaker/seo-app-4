@@ -427,8 +427,18 @@ table.lmixt th, table.lmixt td { padding-left: 12px; padding-right: 12px; }
 
 /* One comparison table (verdict cards merged in) */
 table.cmp td, table.cmp th { padding: 12px 14px; }
-table.cmp tr.grp th { background: none; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--fg-3); padding-top: 20px; padding-bottom: 6px; text-align: left; border-bottom: 0; }
+/* Option B (chosen by Deepu): each group has its own colour, a thick top rule, a tinted header and space above */
+table.cmp { --g-length: #5b45c9; --g-reading: #0f7a65; --g-keyword: #9a5a00; }
+:root[data-theme="dark"] table.cmp { --g-length: #a597f2; --g-reading: #4fcfb2; --g-keyword: #f0b45a; }
+table.cmp tbody.g-length { --g: var(--g-length); } table.cmp tbody.g-reading { --g: var(--g-reading); }
+table.cmp tbody.g-keyword { --g: var(--g-keyword); }
+table.cmp tr.gap td { height: 16px; padding: 0; border: 0; background: none; }
+table.cmp tr.grp th { background: color-mix(in srgb, var(--g) 9%, var(--surface)); border-top: 3px solid var(--g);
+  border-bottom: 0; text-align: left; padding: 12px 14px; font-weight: 400; }
+table.cmp tr.grp th > span { display: inline-block; vertical-align: baseline; }
+table.cmp .gname { font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--g); margin-right: 12px; }
+table.cmp .gask { font-size: 13px; color: var(--fg-2); }
+table.cmp .gcount { float: right; font-size: 12.5px; font-weight: 600; color: var(--g); }
 table.cmp td.kw { min-width: 200px; max-width: 280px; white-space: normal; }
 table.cmp td.kw > span { cursor: help; }
 table.cmp td.you-v { color: var(--orange-ink); font-weight: 600; } table.cmp td.comp-v { color: var(--blue); font-weight: 600; }
