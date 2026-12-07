@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { nf } from "../lib/format";
 import type { Action, Coverage, FitLabel, GapRow, Group, KeywordData, Role, Topic } from "../types";
-import { ROLE_NAME } from "./ReportParts";
 
 const GROUPS: Group[] = ["short", "medium", "long"];
 const GROUP_NAME: Record<Group, string> = { short: "Short (1-2 words)", medium: "Medium (3 words)", long: "Long (4+ words)" };
@@ -14,37 +13,27 @@ const COVERAGE_CLS: Record<Coverage, string> = { covered: "ok", thin: "warn", mi
 const FIT: Record<FitLabel, string> = { good: "Good fit", weak: "Weak fit for this page", poor: "Better on another page" };
 const sim = (v: number | undefined) => (v == null ? "–" : v.toFixed(2));
 
-/** Stacked bars: how each page's ranked keywords split into Short / Medium / Long. */
-export function LengthMixBars({ kd }: { kd: KeywordData }) {
-  const roles: Role[] = ["user", "competitor"];
+/** Table: how each page's ranked keywords split into Short / Medium / Long (share of keywords, searches). */
+export function LengthMixTable({ kd }: { kd: KeywordData }) {
+  const m = kd.mix!;
+  const pct = (r: Role, g: Group) => (m[r].total ? `${m[r].groups[g].share}%` : "–");
+  const vol = (r: Role) => GROUPS.reduce((a, g) => a + (m[r].groups[g].volume || 0), 0);
   return (
-    <>
-      {roles.map((r) => {
-        const m = kd.mix![r];
-        return (
-          <div className="wrow lmix" key={r}>
-            <span className="nm"><span className={`swatch ${r === "user" ? "you" : "comp"}`} />{ROLE_NAME[r]}</span>
-            {m.total === 0 ? <div className="strip empty"><span>Ranks for no searches in the top 100</span></div> : (
-              <div className={`strip ${r}`} role="img"
-                aria-label={GROUPS.map((g) => `${GROUP_NAME[g]}: ${m.groups[g].keywords} keywords`).join(", ")}>
-                {GROUPS.map((g, i) => m.groups[g].keywords > 0 &&
-                  <span key={g} className={`s${i}`} style={{ width: `${m.groups[g].share}%` }}>{m.groups[g].share >= 10 ? `${m.groups[g].share}%` : ""}</span>)}
-              </div>
-            )}
-            <span className="n">{nf(m.total)}</span>
-          </div>
-        );
-      })}
-      <div className="slegend"><span>Darkest = Short (1-2 words)</span><span>Middle = Medium (3 words)</span><span>Lightest = Long (4+ words)</span><span>Number = keywords in the top 100</span></div>
-      <div className="tw" style={{ marginTop: 14 }}><table className="narrow">
-        <thead><tr><th>Group</th><th className="num you-h">You: keywords</th><th className="num you-h">searches/mo</th><th className="num comp-h">Competitor: keywords</th><th className="num comp-h">searches/mo</th></tr></thead>
-        <tbody>{GROUPS.map((g) => (
-          <tr key={g}><td>{GROUP_NAME[g]}</td>
-            <td className="num">{nf(kd.mix!.user.groups[g].keywords)}</td><td className="num">{nf(kd.mix!.user.groups[g].volume)}</td>
-            <td className="num">{nf(kd.mix!.competitor.groups[g].keywords)}</td><td className="num">{nf(kd.mix!.competitor.groups[g].volume)}</td></tr>
-        ))}</tbody>
-      </table></div>
-    </>
+    <div className="tw" style={{ marginTop: 14 }}><table className="narrow lmixt">
+      <thead>
+        <tr><th rowSpan={2}>Group</th><th colSpan={3} className="grp you-h">You</th><th colSpan={3} className="grp comp-h">Competitor</th></tr>
+        <tr><th className="num">Keywords</th><th className="num">% of keywords</th><th className="num">Searches/mo</th>
+          <th className="num">Keywords</th><th className="num">% of keywords</th><th className="num">Searches/mo</th></tr></thead>
+      <tbody>{GROUPS.map((g) => (
+        <tr key={g}><td>{GROUP_NAME[g]}</td>
+          <td className="num">{nf(m.user.groups[g].keywords)}</td><td className="num">{pct("user", g)}</td><td className="num">{nf(m.user.groups[g].volume)}</td>
+          <td className="num">{nf(m.competitor.groups[g].keywords)}</td><td className="num">{pct("competitor", g)}</td><td className="num">{nf(m.competitor.groups[g].volume)}</td></tr>
+      ))}
+        <tr className="total"><td>Total in the top 100</td>
+          <td className="num">{nf(m.user.total)}</td><td className="num">{m.user.total ? "100%" : "–"}</td><td className="num">{nf(vol("user"))}</td>
+          <td className="num">{nf(m.competitor.total)}</td><td className="num">{m.competitor.total ? "100%" : "–"}</td><td className="num">{nf(vol("competitor"))}</td></tr>
+      </tbody>
+    </table></div>
   );
 }
 
@@ -146,14 +135,19 @@ export function ActionCards({ actions }: { actions: Action[] }) {
     <div className="acts">
       {actions.map((a) => (
         <div className="act" key={a.id}>
-          <div className="chktop"><span className={`tag st-${PRIO_CLS[a.priority]}`}>{a.priority}</span>
-            {a.volume != null && <span className="small" style={{ margin: 0 }}>{nf(a.volume)} searches/mo{a.difficulty != null ? ` · difficulty ${a.difficulty}` : ""}</span>}</div>
-          <h3>{a.title}</h3>
-          <p>{a.detail}</p>
-          {["cluster", "section", "elsewhere"].includes(a.kind) && a.keywords.length > 0 && (
-            <div className="wchips sm">{a.keywords.slice(0, 8).map((k) => <span key={k} className="wchip">{k}</span>)}
-              {a.keywords.length > 8 && <span className="small" style={{ margin: 0 }}>+{a.keywords.length - 8} more</span>}</div>
-          )}
+          <div className="aside">
+            <span className={`tag st-${PRIO_CLS[a.priority]}`}>{a.priority}</span>
+            {a.volume != null && <span className="ameta"><b>{nf(a.volume)}</b> searches/mo</span>}
+            {a.difficulty != null && <span className="ameta">difficulty {a.difficulty}</span>}
+          </div>
+          <div className="abody">
+            <h3>{a.title}</h3>
+            <p>{a.detail}</p>
+            {["cluster", "section", "elsewhere"].includes(a.kind) && a.keywords.length > 0 && (
+              <div className="wchips sm">{a.keywords.slice(0, 10).map((k) => <span key={k} className="wchip">{k}</span>)}
+                {a.keywords.length > 10 && <span className="small" style={{ margin: 0 }}>+{a.keywords.length - 10} more</span>}</div>
+            )}
+          </div>
         </div>
       ))}
     </div>
